@@ -1,0 +1,552 @@
+import { useEffect, useState } from "react";
+import {
+  Search,
+  MapPin,
+  ShieldCheck,
+  Star,
+  Calendar,
+  Navigation,
+  Plus,
+  Minus,
+  CheckCircle2,
+} from "lucide-react";
+import { PortalLayout } from "../components/PortalLayout";
+import { DoctorAvatar } from "../components/DoctorAvatar";
+import { api } from "../services/api";
+import { useAuth } from "../context/AuthContext";
+
+export function FindDoctorsPage() {
+  const { user } = useAuth();
+  const [doctors, setDoctors] = useState([]);
+  const [search, setSearch] = useState("");
+  const [specialty, setSpecialty] = useState("All Specialties");
+  const [maxFee, setMaxFee] = useState("");
+  const [availability, setAvailability] = useState("Availability");
+  const [facilityType, setFacilityType] = useState("Clinic vs Hospital");
+  const [language, setLanguage] = useState("Languages");
+  const [selectedDoctor, setSelectedDoctor] = useState(null);
+  const [bookingDoc, setBookingDoc] = useState(null);
+  const [bookingSlot, setBookingSlot] = useState("11:00 AM – 11:30 AM");
+  const [bookingSuccess, setBookingSuccess] = useState("");
+
+  async function fetchDoctors(overrides = {}) {
+    const params = {
+      search: overrides.search ?? search,
+      specialty: overrides.specialty ?? specialty,
+      maxFee: overrides.maxFee ?? maxFee,
+      availability: overrides.availability ?? availability,
+      facilityType: overrides.facilityType ?? facilityType,
+      language: overrides.language ?? language,
+    };
+    const res = await api.getDoctors(params);
+    setDoctors(res.data || []);
+    if (res.data?.length && !selectedDoctor) {
+      setSelectedDoctor(res.data[0]);
+    }
+  }
+
+  useEffect(() => {
+    fetchDoctors();
+  }, []);
+
+  async function handleConfirmBooking(e) {
+    e.preventDefault();
+    if (!bookingDoc) return;
+    await api.createAppointment({
+      patientName: user?.name || "Siddhant Angane",
+      doctorName: bookingDoc.name,
+      doctorSpecialty: bookingDoc.specialty,
+      doctorRating: bookingDoc.rating,
+      doctorReviews: bookingDoc.reviewsLabel,
+      avatarId: bookingDoc.avatarId,
+      dateLabel: "Mar 12, 2025",
+      timeSlot: bookingSlot,
+      mode: "Video Consultation",
+    });
+    setBookingSuccess(`Appointment confirmed with ${bookingDoc.name} at ${bookingSlot}`);
+    setBookingDoc(null);
+    setTimeout(() => setBookingSuccess(""), 4000);
+  }
+
+  const activePinDoc = selectedDoctor || doctors[0];
+
+  return (
+    <PortalLayout mode="patient">
+      <div className="vb-page-header">
+        <div>
+          <h1 className="vb-page-title">Find Doctors</h1>
+          <p className="vb-page-subtitle">
+            Search, filter and book appointments with the best doctors near you.
+          </p>
+        </div>
+        <div className="vb-security-pill">
+          <ShieldCheck size={17} color="#0b848c" />
+          <div>
+            <strong>Secure &amp; Encrypted</strong>
+            <div style={{ fontSize: "0.75rem" }}>Your data is always protected.</div>
+          </div>
+        </div>
+      </div>
+
+      {/* Search Bar */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          fetchDoctors();
+        }}
+        style={{
+          display: "grid",
+          gridTemplateColumns: "1fr auto auto",
+          gap: "0.75rem",
+          marginBottom: "0.85rem",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "0.6rem",
+            background: "#ffffff",
+            border: "1px solid #d5e3ef",
+            borderRadius: 12,
+            padding: "0.65rem 1rem",
+          }}
+        >
+          <Search size={18} color="#4e6785" />
+          <input
+            type="text"
+            placeholder="Search by doctor name, specialty or clinic..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            style={{ border: "none", outline: "none", flex: 1, fontSize: "0.92rem" }}
+          />
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "0.5rem",
+            background: "#ffffff",
+            border: "1px solid #d5e3ef",
+            borderRadius: 12,
+            padding: "0.65rem 1rem",
+            fontWeight: 600,
+            fontSize: "0.9rem",
+            color: "#0C2454",
+          }}
+        >
+          <MapPin size={17} color="#0b848c" />
+          <span>Mumbai, Maharashtra ▾</span>
+        </div>
+
+        <button type="submit" className="vb-btn-primary-rect" style={{ padding: "0 1.6rem" }}>
+          Search
+        </button>
+      </form>
+
+      {/* Filter Pills */}
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.55rem", marginBottom: "1.1rem" }}>
+        <select
+          value={specialty}
+          onChange={(e) => {
+            setSpecialty(e.target.value);
+            fetchDoctors({ specialty: e.target.value });
+          }}
+          style={{
+            background: "#e1f4f6",
+            border: "1px solid #9ad7dd",
+            borderRadius: 9999,
+            padding: "0.42rem 0.9rem",
+            fontWeight: 600,
+            fontSize: "0.84rem",
+            color: "#0C2454",
+          }}
+        >
+          <option>All Specialties</option>
+          <option>General Physician</option>
+          <option>Cardiologist</option>
+          <option>Dermatologist</option>
+        </select>
+
+        <select
+          value={maxFee}
+          onChange={(e) => {
+            setMaxFee(e.target.value);
+            fetchDoctors({ maxFee: e.target.value });
+          }}
+          style={{
+            background: "#ffffff",
+            border: "1px solid #d5e3ef",
+            borderRadius: 9999,
+            padding: "0.42rem 0.9rem",
+            fontSize: "0.84rem",
+            color: "#0C2454",
+          }}
+        >
+          <option value="">Consultation Fee</option>
+          <option value="500">Up to ₹500</option>
+          <option value="600">Up to ₹600</option>
+          <option value="700">Up to ₹700</option>
+        </select>
+
+        <select
+          value={availability}
+          onChange={(e) => {
+            setAvailability(e.target.value);
+            fetchDoctors({ availability: e.target.value });
+          }}
+          style={{
+            background: "#ffffff",
+            border: "1px solid #d5e3ef",
+            borderRadius: 9999,
+            padding: "0.42rem 0.9rem",
+            fontSize: "0.84rem",
+            color: "#0C2454",
+          }}
+        >
+          <option>Availability</option>
+          <option>Today</option>
+          <option>Tomorrow</option>
+        </select>
+
+        <select
+          value={facilityType}
+          onChange={(e) => {
+            setFacilityType(e.target.value);
+            fetchDoctors({ facilityType: e.target.value });
+          }}
+          style={{
+            background: "#ffffff",
+            border: "1px solid #d5e3ef",
+            borderRadius: 9999,
+            padding: "0.42rem 0.9rem",
+            fontSize: "0.84rem",
+            color: "#0C2454",
+          }}
+        >
+          <option>Clinic vs Hospital</option>
+          <option>Clinic</option>
+          <option>Hospital</option>
+        </select>
+
+        <select
+          value={language}
+          onChange={(e) => {
+            setLanguage(e.target.value);
+            fetchDoctors({ language: e.target.value });
+          }}
+          style={{
+            background: "#ffffff",
+            border: "1px solid #d5e3ef",
+            borderRadius: 9999,
+            padding: "0.42rem 0.9rem",
+            fontSize: "0.84rem",
+            color: "#0C2454",
+          }}
+        >
+          <option>Languages</option>
+          <option>English</option>
+          <option>Hindi</option>
+          <option>Marathi</option>
+        </select>
+
+        <span
+          style={{
+            background: "#ffffff",
+            border: "1px solid #d5e3ef",
+            borderRadius: 9999,
+            padding: "0.42rem 0.9rem",
+            fontSize: "0.84rem",
+            color: "#0C2454",
+          }}
+        >
+          Insurance Accepted ✓
+        </span>
+      </div>
+
+      {bookingSuccess && (
+        <div
+          style={{
+            background: "#dcfce7",
+            border: "1px solid #86efac",
+            color: "#166534",
+            padding: "0.75rem 1rem",
+            borderRadius: 12,
+            marginBottom: "1rem",
+            display: "flex",
+            alignItems: "center",
+            gap: "0.5rem",
+            fontWeight: 600,
+          }}
+        >
+          <CheckCircle2 size={18} /> {bookingSuccess}
+        </div>
+      )}
+
+      {/* Map + Doctors Split View */}
+      <div style={{ display: "grid", gridTemplateColumns: "0.88fr 1.45fr", gap: "1.15rem" }}>
+        {/* Left Interactive Map Panel */}
+        <div
+          className="vb-card"
+          style={{
+            overflow: "hidden",
+            position: "relative",
+            minHeight: 430,
+            background: "linear-gradient(155deg, #bae2f6 0%, #e4f2e7 42%, #f1f5f9 100%)",
+          }}
+        >
+          {/* SVG Street & Coastline Representation */}
+          <svg width="100%" height="100%" viewBox="0 0 360 440" preserveAspectRatio="none" style={{ position: "absolute", inset: 0 }}>
+            <path d="M0 0 L95 0 L68 175 L92 310 L55 440 L0 440 Z" fill="#9bd1f2" opacity="0.7" />
+            <path d="M90 60 L360 110 M115 0 L195 440 M230 0 L265 440 M70 215 L360 185 M60 325 L360 360" stroke="#ffffff" strokeWidth="6" />
+            <path d="M100 130 L340 280 M280 0 L140 440" stroke="#fde68a" strokeWidth="3.5" opacity="0.85" />
+          </svg>
+
+          {/* Doctor Pins */}
+          {doctors.map((doc) => {
+            const isSelected = activePinDoc?._id === doc._id;
+            return (
+              <button
+                key={doc._id}
+                type="button"
+                onClick={() => setSelectedDoctor(doc)}
+                style={{
+                  position: "absolute",
+                  left: `${doc.mapPin?.x || 40}%`,
+                  top: `${doc.mapPin?.y || 40}%`,
+                  transform: "translate(-50%, -50%)",
+                  width: isSelected ? 40 : 32,
+                  height: isSelected ? 40 : 32,
+                  borderRadius: "50%",
+                  background: isSelected ? "#076b73" : "#0e8e96",
+                  color: "#ffffff",
+                  border: "3px solid #ffffff",
+                  fontWeight: 800,
+                  fontSize: "1.15rem",
+                  boxShadow: "0 6px 16px rgba(12,36,84,0.28)",
+                  cursor: "pointer",
+                  zIndex: isSelected ? 4 : 2,
+                }}
+              >
+                +
+              </button>
+            );
+          })}
+
+          {/* Selected Doctor Tooltip */}
+          {activePinDoc && (
+            <div
+              className="vb-card"
+              style={{
+                position: "absolute",
+                left: "32%",
+                top: "30%",
+                padding: "0.55rem 0.85rem",
+                borderRadius: 12,
+                zIndex: 5,
+                boxShadow: "0 8px 20px rgba(12,36,84,0.16)",
+              }}
+            >
+              <div style={{ fontWeight: 700, fontSize: "0.86rem", color: "#0C2454" }}>
+                {activePinDoc.name}
+              </div>
+              <div style={{ fontSize: "0.78rem", color: "#526a88" }}>
+                {activePinDoc.distanceKm} km &rsaquo;
+              </div>
+            </div>
+          )}
+
+          {/* Zoom Controls */}
+          <div
+            style={{
+              position: "absolute",
+              right: 12,
+              bottom: 72,
+              display: "flex",
+              flexDirection: "column",
+              background: "#ffffff",
+              borderRadius: 10,
+              border: "1px solid #d5e3ef",
+              overflow: "hidden",
+            }}
+          >
+            <button type="button" style={{ border: "none", background: "#fff", padding: "0.45rem", cursor: "pointer" }}>
+              <Plus size={16} color="#0C2454" />
+            </button>
+            <button type="button" style={{ border: "none", borderTop: "1px solid #e5eff7", background: "#fff", padding: "0.45rem", cursor: "pointer" }}>
+              <Minus size={16} color="#0C2454" />
+            </button>
+          </div>
+
+          {/* Bottom Location Overlay */}
+          <div
+            style={{
+              position: "absolute",
+              left: 12,
+              right: 12,
+              bottom: 12,
+              background: "rgba(255,255,255,0.95)",
+              borderRadius: 14,
+              padding: "0.65rem 0.85rem",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              border: "1px solid #d8e6f2",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+              <MapPin size={18} color="#0b848c" />
+              <div>
+                <div style={{ fontWeight: 800, fontSize: "0.9rem", color: "#0C2454" }}>
+                  {activePinDoc?.distanceKm || 2.1} km
+                </div>
+                <div style={{ fontSize: "0.75rem", color: "#526a88" }}>from your location</div>
+              </div>
+            </div>
+            <button type="button" className="vb-btn-outline-rect" style={{ fontSize: "0.8rem" }}>
+              <Navigation size={14} color="#0b848c" /> View Route
+            </button>
+          </div>
+        </div>
+
+        {/* Right Doctor List */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.95rem" }}>
+          {doctors.length === 0 ? (
+            <div className="vb-card" style={{ padding: "2rem", textAlign: "center", color: "#526a88" }}>
+              No doctors match your current filters.
+            </div>
+          ) : (
+            doctors.map((doc) => {
+              const isSelected = activePinDoc?._id === doc._id;
+              return (
+                <div
+                  key={doc._id}
+                  className="vb-card"
+                  onClick={() => setSelectedDoctor(doc)}
+                  style={{
+                    padding: "1.1rem 1.25rem",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "1rem",
+                    borderColor: isSelected ? "#6ec7cd" : "#e1edf5",
+                    cursor: "pointer",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
+                    <DoctorAvatar id={doc.avatarId} name={doc.name} size={86} rounded="16px" />
+                    <div>
+                      <h3 style={{ fontSize: "1.18rem", marginBottom: 2 }}>{doc.name}</h3>
+                      <div style={{ color: "#3d5575", fontSize: "0.92rem", marginBottom: 4 }}>
+                        {doc.specialty}
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontSize: "0.86rem", marginBottom: 4 }}>
+                        <Star size={15} fill="#f59e0b" color="#f59e0b" />
+                        <strong>{doc.rating}</strong>
+                        <span style={{ color: "#526a88" }}>({doc.reviewsLabel})</span>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", fontSize: "0.84rem", color: "#3d5575", marginBottom: 6 }}>
+                        <MapPin size={14} color="#0b848c" />
+                        <span>{doc.distanceKm} km &nbsp;|&nbsp; {doc.clinic}</span>
+                      </div>
+                      <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                        {(doc.languages || []).map((lang) => (
+                          <span
+                            key={lang}
+                            style={{
+                              background: "#eef6fc",
+                              color: "#274166",
+                              padding: "0.18rem 0.65rem",
+                              borderRadius: 9999,
+                              fontSize: "0.76rem",
+                              fontWeight: 500,
+                            }}
+                          >
+                            {lang}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div style={{ textAlign: "right", flexShrink: 0 }}>
+                    <div style={{ fontSize: "1.35rem", fontWeight: 800, color: "#0C2454" }}>
+                      ₹{doc.fee}
+                    </div>
+                    <div style={{ fontSize: "0.78rem", color: "#526a88", marginBottom: "0.75rem" }}>
+                      Consultation Fee
+                    </div>
+                    <button
+                      type="button"
+                      className="vb-btn-primary-rect"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setBookingDoc(doc);
+                      }}
+                    >
+                      <Calendar size={15} /> Book Appointment
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      {/* Booking Modal */}
+      {bookingDoc && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(12,36,84,0.42)",
+            display: "grid",
+            placeItems: "center",
+            zIndex: 100,
+          }}
+          onClick={() => setBookingDoc(null)}
+        >
+          <form
+            className="vb-card"
+            style={{ width: "min(440px, 92vw)", padding: "1.5rem" }}
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleConfirmBooking}
+          >
+            <h3 style={{ marginBottom: "0.35rem" }}>Book Appointment</h3>
+            <p style={{ color: "#526a88", fontSize: "0.88rem", marginBottom: "1rem" }}>
+              {bookingDoc.name} · {bookingDoc.specialty} (₹{bookingDoc.fee})
+            </p>
+            <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 600, marginBottom: 6 }}>
+              Select Time Slot
+            </label>
+            <select
+              value={bookingSlot}
+              onChange={(e) => setBookingSlot(e.target.value)}
+              style={{
+                width: "100%",
+                padding: "0.65rem 0.85rem",
+                borderRadius: 10,
+                border: "1px solid #cbdbe8",
+                marginBottom: "1.1rem",
+              }}
+            >
+              <option>11:00 AM – 11:30 AM</option>
+              <option>4:00 PM – 4:30 PM</option>
+              <option>6:30 PM – 7:00 PM</option>
+            </select>
+            <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end" }}>
+              <button type="button" className="vb-btn-outline-rect" onClick={() => setBookingDoc(null)}>
+                Cancel
+              </button>
+              <button type="submit" className="vb-btn-primary-rect">
+                Confirm Booking
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </PortalLayout>
+  );
+}
