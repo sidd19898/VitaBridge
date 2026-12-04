@@ -187,7 +187,6 @@ export function DoctorConsultationsPage() {
             {[
               { id: "history", label: "Medical History" },
               { id: "prescriptions", label: "Prescriptions" },
-              { id: "labs", label: "Lab Reports" },
               { id: "allergies", label: "Allergies" },
             ].map((t) => (
               <button
@@ -219,12 +218,6 @@ export function DoctorConsultationsPage() {
               (record?.prescriptions || []).slice(0, 4).map((p, i) => (
                 <li key={i}>
                   <strong>{p.medicine}</strong> · {p.frequency}
-                </li>
-              ))}
-            {ehrTab === "labs" &&
-              (record?.labReports || []).map((l, i) => (
-                <li key={i}>
-                  <strong>{l.title}</strong> · {l.status}
                 </li>
               ))}
             {ehrTab === "allergies" &&

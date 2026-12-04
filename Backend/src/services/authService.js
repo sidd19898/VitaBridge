@@ -1,0 +1,415 @@
+import mongoose from "mongoose";
+import bcrypt from "bcryptjs";
+import User from "../models/User.js";
+import PatientProfile from "../models/PatientProfile.js";
+import DoctorProfile from "../models/DoctorProfile.js";
+import Clinic from "../models/Clinic.js";
+import DoctorClinic from "../models/DoctorClinic.js";
+import PatientRecord from "../models/PatientRecord.js";
+import Doctor from "../models/Doctor.js";
+import { generateToken } from "../utils/generateToken.js";
+import { computePatientCompletion } from "./profileService.js";
+
+/**
+ * Run a callback inside a MongoDB transaction when supported (replica set),
+ * falling back cleanly on standalone local MongoDB instances.
+ */
+async function runWithOptionalTransaction(work) {
+  const session = await mongoose.startSession();
+  try {
+    let result;
+    try {
+      await session.withTransaction(async () => {
+        result = await work(session);
+      });
+      return result;
+    } catch (err) {
+      const msg = err?.message || "";
+      if (
+        msg.includes("Transaction numbers are only allowed on a replica set") ||
+        msg.includes("Transaction is not supported")
+      ) {
+        return await work(null);
+      }
+      throw err;
+    }
+  } finally {
+    await session.endSession();
+  }
+}
+
+function buildSessionOpt(session) {
+  return session ? { session } : {};
+}
+
+export async function registerUserWithProfile(payload) {
+  const {
+    role = "patient",
+    name,
+    email,
+    username,
+    phone = "",
+    password,
+    profilePhotoUrl = "",
+    // Patient fields
+    dateOfBirth,
+    gender,
+    address = {},
+    bloodGroup = "",
+    emergencyContact = {},
+    // Doctor fields
+    registrationAuthority = "NMC/State Medical Council",
+    registrationNumber,
+    specializations = [],
+    qualifications = [],
+    experienceYears = 0,
+    certificates = [],
+    consultationFees = [],
+    services = {},
+    clinicName = "",
+    clinicAddress = {},
+    homeVisit = false,
+  } = payload;
+
+  if (!name?.trim() || !email?.trim() || !password) {
+    const err = new Error("Full name, email, and password are required.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const normalizedEmail = email.toLowerCase().trim();
+  const normalizedUsername = username?.trim() ? username.toLowerCase().trim() : undefined;
+
+  const existingEmail = await User.findOne({ email: normalizedEmail });
+  if (existingEmail) {
+    const err = new Error("An account with this email already exists.");
+    err.statusCode = 409;
+    throw err;
+  }
+
+  if (normalizedUsername) {
+    const existingUsername = await User.findOne({ username: normalizedUsername });
+    if (existingUsername) {
+      const err = new Error("This username is already taken.");
+      err.statusCode = 409;
+      throw err;
+    }
+  }
+
+  if (role === "doctor" && !registrationNumber?.trim()) {
+    const err = new Error("Medical registration number is required for doctor registration.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const hashedPassword = await bcrypt.hash(password, 10);
+
+  return runWithOptionalTransaction(async (session) => {
+    const opt = buildSessionOpt(session);
+    const targetRole = role === "doctor" ? "doctor" : "patient";
+
+    const [user] = await User.create(
+      [
+        {
+          name: name.trim(),
+          email: normalizedEmail,
+          ...(normalizedUsername ? { username: normalizedUsername } : {}),
+          phone: phone.trim(),
+          password: hashedPassword,
+          roles: [targetRole],
+          profilePhoto: { url: profilePhotoUrl, publicId: "" },
+          isEmailVerified: true,
+          accountStatus: "active",
+          lastLoginAt: new Date(),
+        },
+      ],
+      opt
+    );
+
+    let patientProfile = null;
+    let doctorProfile = null;
+
+    if (targetRole === "patient") {
+      const patientCode = `P00${Math.floor(130 + Math.random() * 860)}`;
+      const normalizedAddress =
+        typeof address === "string"
+          ? { street: address, city: "", state: "", pincode: "", country: "India" }
+          : {
+              houseNo: address.houseNo || "",
+              street: address.street || "",
+              area: address.area || "",
+              city: address.city || "",
+              state: address.state || "",
+              pincode: address.pincode || "",
+              country: address.country || "India",
+            };
+
+      const profileDoc = {
+        userId: user._id,
+        patientCode,
+        ...(dateOfBirth ? { dateOfBirth: new Date(dateOfBirth) } : {}),
+        ...(gender ? { gender: gender.toLowerCase() } : {}),
+        bloodGroup,
+        address: normalizedAddress,
+        location: { type: "Point", coordinates: [73.8567, 18.5204] },
+        emergencyContact: {
+          name: emergencyContact.name || "",
+          relationship: emergencyContact.relationship || "",
+          phone: emergencyContact.phone || "",
+          address: emergencyContact.address || "",
+        },
+      };
+      profileDoc.profileCompletion = computePatientCompletion(user, profileDoc);
+
+      const [createdProfile] = await PatientProfile.create([profileDoc], opt);
+      patientProfile = createdProfile;
+
+      // Sync lightweight legacy PatientRecord for EHR/Telemedicine views
+      await PatientRecord.create(
+        [
+          {
+            patientCode,
+            name: user.name,
+            age: 26,
+            gender: gender ? gender.charAt(0).toUpperCase() + gender.slice(1) : "Not Specified",
+            email: user.email,
+            phone: user.phone,
+            dateOfBirth: dateOfBirth || "",
+            address: [normalizedAddress.street, normalizedAddress.city, normalizedAddress.state, normalizedAddress.pincode]
+              .filter(Boolean)
+              .join(", "),
+            bloodGroup,
+            emergencyContact: {
+              name: emergencyContact.name || "",
+              relation: emergencyContact.relationship || "",
+              phone: emergencyContact.phone || "",
+              address: emergencyContact.address || "",
+            },
+            lastVisit: new Date().toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            }),
+            medicalHistory: [
+              {
+                title: "Account Created",
+                doctor: "VitaBridge Onboarding",
+                date: "Today",
+                summary: "Initial VitaBridge EHR profile initialized.",
+              },
+            ],
+          },
+        ],
+        opt
+      );
+    } else {
+      const normalizedSpecs = Array.isArray(specializations)
+        ? specializations.filter(Boolean)
+        : String(specializations || "General Physician")
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean);
+
+      const normalizedQuals = Array.isArray(qualifications)
+        ? qualifications
+        : qualifications
+          ? [{ degree: String(qualifications).trim() }]
+          : [];
+
+      const normalizedFees =
+        Array.isArray(consultationFees) && consultationFees.length
+          ? consultationFees
+          : [{ consultationType: "clinic", amount: 500, currency: "INR" }];
+
+      const [createdDoc] = await DoctorProfile.create(
+        [
+          {
+            userId: user._id,
+            registrationAuthority,
+            registrationNumber: registrationNumber.trim(),
+            specializations: normalizedSpecs,
+            qualifications: normalizedQuals,
+            experienceYears: Number(experienceYears) || 0,
+            certificates,
+            consultationFees: normalizedFees,
+            services: {
+              onlineConsultation: services.onlineConsultation ?? true,
+              clinicConsultation: services.clinicConsultation ?? true,
+              homeVisit: Boolean(services.homeVisit ?? homeVisit),
+            },
+            languages: ["English", "Hindi"],
+            verification: { status: "pending" },
+          },
+        ],
+        opt
+      );
+      doctorProfile = createdDoc;
+
+      if (clinicName?.trim() || clinicAddress?.city || clinicAddress?.street) {
+        const [clinic] = await Clinic.create(
+          [
+            {
+              name: clinicName?.trim() || `${user.name} Clinic`,
+              type: "clinic",
+              address:
+                typeof clinicAddress === "string"
+                  ? { street: clinicAddress, country: "India" }
+                  : { ...clinicAddress, country: clinicAddress.country || "India" },
+              location: { type: "Point", coordinates: [72.8777, 19.076] },
+              contactNumber: user.phone,
+              email: user.email,
+              createdBy: user._id,
+              status: "pending",
+            },
+          ],
+          opt
+        );
+
+        await DoctorClinic.create(
+          [
+            {
+              doctorId: createdDoc._id,
+              clinicId: clinic._id,
+              designation: "Consultant",
+              consultationDays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+              isCurrentlyAssociated: true,
+            },
+          ],
+          opt
+        );
+      }
+
+      // Sync searchable Doctor catalog entry
+      const primaryFee = normalizedFees.find((f) => f.consultationType === "clinic")?.amount ?? 500;
+      await Doctor.create(
+        [
+          {
+            name: user.name,
+            specialty: normalizedSpecs[0] || "General Physician",
+            rating: 4.8,
+            reviewsLabel: "New",
+            distanceKm: 2.5,
+            clinic: clinicName?.trim() || "VitaBridge Partner Clinic",
+            city: clinicAddress?.city || "Mumbai, Maharashtra",
+            fee: primaryFee,
+            languages: ["English", "Hindi"],
+            availability: "Today",
+            facilityType: "Clinic",
+            insuranceAccepted: true,
+            email: user.email,
+            phone: user.phone,
+            licenseNumber: registrationNumber.trim(),
+            qualifications: normalizedQuals.map((q) => q.degree).filter(Boolean).join(", "),
+          },
+        ],
+        opt
+      );
+    }
+
+    const token = generateToken(user);
+    return {
+      token,
+      user: formatSafeUser(user, patientProfile, doctorProfile),
+    };
+  });
+}
+
+export async function loginUserAccount({ identifier, email, password, role }) {
+  const loginKey = (identifier || email || "").toLowerCase().trim();
+  if (!loginKey || !password) {
+    const err = new Error("Email/username and password are required.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const user = await User.findOne({
+    $or: [{ email: loginKey }, { username: loginKey }],
+    isDeleted: { $ne: true },
+  }).select("+password");
+
+  if (!user) {
+    const err = new Error("Invalid credentials.");
+    err.statusCode = 401;
+    throw err;
+  }
+
+  if (user.accountStatus === "suspended" || user.accountStatus === "deactivated") {
+    const err = new Error(`Account is ${user.accountStatus}.`);
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const valid = await bcrypt.compare(password, user.password);
+  if (!valid) {
+    const err = new Error("Invalid credentials.");
+    err.statusCode = 401;
+    throw err;
+  }
+
+  if (role && !user.roles.includes(role)) {
+    const err = new Error(`No ${role} role is attached to this account.`);
+    err.statusCode = 401;
+    throw err;
+  }
+
+  user.lastLoginAt = new Date();
+  await user.save();
+
+  const patientProfile = user.roles.includes("patient")
+    ? await PatientProfile.findOne({ userId: user._id })
+    : null;
+  const doctorProfile = user.roles.includes("doctor")
+    ? await DoctorProfile.findOne({ userId: user._id })
+    : null;
+
+  const token = generateToken(user);
+  return {
+    token,
+    user: formatSafeUser(user, patientProfile, doctorProfile),
+  };
+}
+
+export async function changeUserPassword({ email, currentPassword, newPassword }) {
+  if (!currentPassword || !newPassword || newPassword.length < 6) {
+    const err = new Error("Current password and a new password (min 6 chars) are required.");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const user = await User.findOne({ email: email.toLowerCase().trim(), isDeleted: { $ne: true } }).select("+password");
+  if (!user) {
+    const err = new Error("Account not found.");
+    err.statusCode = 404;
+    throw err;
+  }
+
+  const valid = await bcrypt.compare(currentPassword, user.password);
+  if (!valid) {
+    const err = new Error("Current password is incorrect.");
+    err.statusCode = 401;
+    throw err;
+  }
+
+  user.password = await bcrypt.hash(newPassword, 10);
+  await user.save();
+  return { message: "Password updated successfully." };
+}
+
+export function formatSafeUser(user, patientProfile = null, doctorProfile = null) {
+  const primaryRole = user.roles?.[0] || "patient";
+  return {
+    id: user._id,
+    name: user.name,
+    email: user.email,
+    username: user.username || "",
+    phone: user.phone || "",
+    roles: user.roles,
+    role: primaryRole,
+    profilePhoto: user.profilePhoto,
+    accountStatus: user.accountStatus,
+    lastLoginAt: user.lastLoginAt,
+    patientCode: patientProfile?.patientCode || "P00128",
+    specialty: doctorProfile?.specializations?.[0] || "",
+    verificationStatus: doctorProfile?.verification?.status || undefined,
+  };
+}

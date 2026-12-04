@@ -6,7 +6,6 @@ import {
   User,
   Calendar,
   Pill,
-  FlaskConical,
   AlertTriangle,
   FilePlus2,
   CheckCircle2,
@@ -165,7 +164,6 @@ export function DoctorPatientRecordsPage() {
                 {[
                   { id: "history", label: "Medical History", icon: Calendar },
                   { id: "prescriptions", label: "Prescriptions", icon: Pill },
-                  { id: "labs", label: "Lab Reports", icon: FlaskConical },
                   { id: "allergies", label: "Allergies", icon: AlertTriangle },
                 ].map((t) => {
                   const Icon = t.icon;
@@ -222,20 +220,7 @@ export function DoctorPatientRecordsPage() {
                   </ul>
                 </div>
 
-                <div className="vb-card" style={{ padding: "1rem", borderRadius: 14 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", fontWeight: 700, marginBottom: "0.65rem" }}>
-                    <FlaskConical size={17} color="#0b848c" /> Lab Reports
-                  </div>
-                  <ul style={{ paddingLeft: "1.1rem", display: "flex", flexDirection: "column", gap: "0.45rem", fontSize: "0.84rem" }}>
-                    {selected.labReports.map((lab, i) => (
-                      <li key={i}>
-                        <strong>{lab.title}</strong> – {lab.date}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div className="vb-card" style={{ padding: "1rem", borderRadius: 14 }}>
+                <div className="vb-card" style={{ padding: "1rem", borderRadius: 14, gridColumn: "1 / -1" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", fontWeight: 700, marginBottom: "0.65rem" }}>
                     <AlertTriangle size={17} color="#0b848c" /> Allergies
                   </div>

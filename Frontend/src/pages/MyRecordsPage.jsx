@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import {
   ClipboardPlus,
   Pill,
-  FlaskConical,
   AlertTriangle,
   Stethoscope,
   Activity,
@@ -25,7 +24,6 @@ export function MyRecordsPage() {
 
   const history = record?.medicalHistory || [];
   const prescriptions = record?.prescriptions || [];
-  const labReports = record?.labReports || [];
   const allergies = record?.allergies || [];
 
   return (
@@ -71,15 +69,6 @@ export function MyRecordsPage() {
             iconBg: "#e9dfff",
             color: "#7c3aed",
             tab: "prescriptions",
-          },
-          {
-            count: labReports.length || 2,
-            label: "Lab Reports",
-            icon: FlaskConical,
-            bg: "#eefaf5",
-            iconBg: "#d6f5e6",
-            color: "#16a34a",
-            tab: "labs",
           },
           {
             count: allergies.length || 1,
@@ -138,7 +127,6 @@ export function MyRecordsPage() {
         {[
           { id: "history", label: "Medical History", icon: Activity },
           { id: "prescriptions", label: "Prescriptions", icon: Pill },
-          { id: "labs", label: "Lab Reports", icon: FlaskConical },
           { id: "allergies", label: "Allergies", icon: AlertTriangle },
         ].map((t) => {
           const Icon = t.icon;
@@ -238,35 +226,6 @@ export function MyRecordsPage() {
                     summary: `Dosage: ${rx.dosage}, ${rx.frequency} for ${rx.duration}`,
                   })
                 }
-              >
-                <Eye size={15} /> View Details
-              </button>
-            </div>
-          ))}
-
-        {activeTab === "labs" &&
-          labReports.map((lab, idx) => (
-            <div
-              key={idx}
-              className="vb-card"
-              style={{
-                padding: "1.1rem 1.35rem",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-              }}
-            >
-              <div>
-                <h3 style={{ fontSize: "1.05rem" }}>{lab.title}</h3>
-                <div style={{ fontSize: "0.86rem", color: "#526a88" }}>
-                  {lab.date} • Status: <strong>{lab.status}</strong>
-                </div>
-                <p style={{ fontSize: "0.9rem", color: "#274166", marginTop: 4 }}>{lab.summary}</p>
-              </div>
-              <button
-                type="button"
-                className="vb-btn-outline-rect"
-                onClick={() => setSelectedItem({ type: "Lab Report", ...lab })}
               >
                 <Eye size={15} /> View Details
               </button>

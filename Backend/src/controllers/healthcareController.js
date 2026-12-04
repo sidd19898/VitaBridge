@@ -35,6 +35,67 @@ export async function getDoctors(req, res, next) {
   }
 }
 
+export async function getDoctorProfile(req, res, next) {
+  try {
+    const name = req.query.name || "Dr. Meera Sharma";
+    const doctor = await Doctor.findOne({ name });
+    if (!doctor) {
+      res.status(404);
+      throw new Error("Doctor profile not found");
+    }
+    res.json({ success: true, data: doctor });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updateDoctorProfile(req, res, next) {
+  try {
+    const targetName = req.body.lookupName || "Dr. Meera Sharma";
+    const allowedFields = [
+      "name",
+      "email",
+      "phone",
+      "specialty",
+      "licenseNumber",
+      "clinic",
+      "city",
+      "fee",
+      "availability",
+      "consultationHours",
+      "languages",
+      "qualifications",
+      "experienceYears",
+      "facilityType",
+      "insuranceAccepted",
+      "bio",
+      "preferences",
+    ];
+
+    const updates = {};
+    for (const field of allowedFields) {
+      if (req.body[field] !== undefined) {
+        updates[field] = req.body[field];
+      }
+    }
+
+    const updated = await Doctor.findOneAndUpdate(
+      { name: targetName },
+      { $set: updates },
+      { new: true }
+    );
+
+    if (!updated) {
+      res.status(404);
+      throw new Error("Doctor profile not found");
+    }
+
+    res.json({ success: true, data: updated });
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function getPatientRecords(req, res, next) {
   try {
     const { search = "" } = req.query;
@@ -62,6 +123,47 @@ export async function getPatientRecordByCode(req, res, next) {
       throw new Error("Patient record not found");
     }
     res.json({ success: true, data: record });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updatePatientProfile(req, res, next) {
+  try {
+    const allowedFields = [
+      "name",
+      "email",
+      "phone",
+      "dateOfBirth",
+      "gender",
+      "address",
+      "bloodGroup",
+      "heightCm",
+      "weightKg",
+      "primaryPhysician",
+      "emergencyContact",
+      "preferences",
+    ];
+
+    const updates = {};
+    for (const field of allowedFields) {
+      if (req.body[field] !== undefined) {
+        updates[field] = req.body[field];
+      }
+    }
+
+    const updated = await PatientRecord.findOneAndUpdate(
+      { patientCode: req.params.code },
+      { $set: updates },
+      { new: true }
+    );
+
+    if (!updated) {
+      res.status(404);
+      throw new Error("Patient profile not found");
+    }
+
+    res.json({ success: true, data: updated });
   } catch (error) {
     next(error);
   }

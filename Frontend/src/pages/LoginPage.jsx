@@ -14,15 +14,14 @@ import {
   HeartHandshake,
 } from "lucide-react";
 import { BrandLogo } from "../components/BrandLogo";
-import { DoctorAvatar } from "../components/DoctorAvatar";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 
 export function LoginPage() {
   const navigate = useNavigate();
-  const { signInUser, switchRole } = useAuth();
+  const { signInUser } = useAuth();
   const [role, setRole] = useState("patient");
-  const [email, setEmail] = useState("siddhant@vitabridge.in");
+  const [identifier, setIdentifier] = useState("siddhant@vitabridge.in");
   const [password, setPassword] = useState("vitabridge123");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
@@ -33,9 +32,9 @@ export function LoginPage() {
     setRole(nextRole);
     setError("");
     if (nextRole === "doctor") {
-      setEmail("meera@vitabridge.in");
+      setIdentifier("meera@vitabridge.in");
     } else {
-      setEmail("siddhant@vitabridge.in");
+      setIdentifier("siddhant@vitabridge.in");
     }
   }
 
@@ -44,21 +43,14 @@ export function LoginPage() {
     setLoading(true);
     setError("");
     try {
-      const res = await api.login({ email, password, role });
+      const res = await api.login({ identifier, password, role });
       signInUser(res.user, res.token);
-      navigate(res.user.role === "doctor" ? "/doctor/consultations" : "/patient/dashboard");
+      navigate(res.user.roles?.includes("doctor") ? "/doctor/consultations" : "/patient/dashboard");
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
     }
-  }
-
-  function handleQuickDemo(provider) {
-    switchRole(role);
-    navigate(role === "doctor" ? "/doctor/consultations" : "/patient/dashboard", {
-      state: { provider },
-    });
   }
 
   return (
@@ -110,36 +102,6 @@ export function LoginPage() {
             );
           })}
         </div>
-
-        {/* Doctor & Patient visual card */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "1rem",
-            background: "rgba(255,255,255,0.72)",
-            backdropFilter: "blur(8px)",
-            border: "1px solid #d5e8f3",
-            borderRadius: 20,
-            padding: "1rem 1.25rem",
-            maxWidth: 440,
-          }}
-        >
-          <div style={{ display: "flex", alignItems: "center" }}>
-            <DoctorAvatar id="meera" size={64} rounded="50%" />
-            <div style={{ marginLeft: -14, border: "3px solid #fff", borderRadius: "50%" }}>
-              <DoctorAvatar id="siddhant" size={56} rounded="50%" />
-            </div>
-          </div>
-          <div>
-            <div style={{ fontWeight: 700, color: "#0C2454", fontSize: "0.95rem" }}>
-              End-to-End Encrypted Care
-            </div>
-            <div style={{ fontSize: "0.82rem", color: "#4d6787" }}>
-              Demo login prefilled for {role === "doctor" ? "Dr. Meera Sharma" : "Siddhant Angane"}.
-            </div>
-          </div>
-        </div>
       </div>
 
       {/* Right Login Form Card */}
@@ -186,10 +148,10 @@ export function LoginPage() {
           <div className="vb-input-group">
             <Mail size={18} color="#4e6785" />
             <input
-              type="email"
-              placeholder="Email Address"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              type="text"
+              placeholder="Email Address or Username"
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
               required
             />
           </div>
@@ -237,32 +199,7 @@ export function LoginPage() {
           </button>
         </form>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", margin: "1.2rem 0", color: "#5b708b", fontSize: "0.88rem" }}>
-          <hr style={{ flex: 1, border: "none", borderTop: "1px solid #d9e6f2" }} />
-          <span>or</span>
-          <hr style={{ flex: 1, border: "none", borderTop: "1px solid #d9e6f2" }} />
-        </div>
-
-        <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem", marginBottom: "1.3rem" }}>
-          <button
-            type="button"
-            className="vb-btn-outline"
-            style={{ width: "100%", justifyContent: "center" }}
-            onClick={() => handleQuickDemo("Google")}
-          >
-            <strong style={{ color: "#ea4335" }}>G</strong> Continue with Google
-          </button>
-          <button
-            type="button"
-            className="vb-btn-outline"
-            style={{ width: "100%", justifyContent: "center" }}
-            onClick={() => handleQuickDemo("Microsoft")}
-          >
-            <strong style={{ color: "#00a4ef" }}>⊞</strong> Continue with Microsoft
-          </button>
-        </div>
-
-        <p style={{ textAlign: "center", fontSize: "0.92rem", color: "#2b4670" }}>
+        <p style={{ textAlign: "center", fontSize: "0.92rem", color: "#2b4670", marginTop: "1.35rem" }}>
           Don&apos;t have an account?{" "}
           <Link to="/signup" style={{ color: "#0b848c", fontWeight: 700 }}>
             Sign Up

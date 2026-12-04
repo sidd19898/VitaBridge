@@ -1,19 +1,15 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  ShieldCheck,
   Calendar,
-  MapPin,
   Video,
   Phone,
   MessageSquare,
   Sparkles,
   FileText,
-  Star,
   CheckCircle2,
 } from "lucide-react";
 import { PortalLayout } from "../components/PortalLayout";
-import { DoctorAvatar } from "../components/DoctorAvatar";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 
@@ -21,7 +17,6 @@ export function PatientDashboardPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [record, setRecord] = useState(null);
-  const [doctors, setDoctors] = useState([]);
   const [ehrTab, setEhrTab] = useState("history");
   const [symptoms, setSymptoms] = useState("");
   const [triage, setTriage] = useState({
@@ -31,11 +26,9 @@ export function PatientDashboardPage() {
       "Your lab report shows slightly elevated cholesterol levels. Consider a healthier diet and consult a doctor.",
   });
   const [checking, setChecking] = useState(false);
-  const [bookedToast, setBookedToast] = useState("");
 
   useEffect(() => {
     api.getRecordByCode("P00128").then((res) => setRecord(res.data)).catch(() => {});
-    api.getDoctors().then((res) => setDoctors(res.data || [])).catch(() => {});
   }, []);
 
   async function handleCheckSymptoms() {
@@ -53,27 +46,7 @@ export function PatientDashboardPage() {
     }
   }
 
-  async function handleQuickBook() {
-    const doc = doctors[0];
-    await api.createAppointment({
-      patientName: user?.name || "Siddhant Angane",
-      doctorName: doc?.name || "Dr. Meera Sharma",
-      doctorSpecialty: doc?.specialty || "General Physician",
-      dateLabel: "Mar 14, 2025",
-      timeSlot: "10:30 AM – 11:00 AM",
-      mode: "Video Consultation",
-    });
-    setBookedToast("Appointment requested with Dr. Meera Sharma!");
-    setTimeout(() => setBookedToast(""), 3500);
-  }
-
   const firstName = (user?.name || "Siddhant").split(" ")[0];
-  const featuredDoc = doctors[0] || {
-    name: "Dr. Meera Sharma",
-    specialty: "General Physician",
-    distanceKm: 1.2,
-    rating: 4.8,
-  };
 
   return (
     <PortalLayout mode="patient">
@@ -83,45 +56,12 @@ export function PatientDashboardPage() {
           <h1 className="vb-page-title">Hello, {firstName}!</h1>
           <p className="vb-page-subtitle">Your health, our priority.</p>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-          <div className="vb-security-pill-compact">
-            <ShieldCheck size={16} /> End-to-end encrypted
-          </div>
-          <DoctorAvatar id="siddhant" size={44} rounded="50%" />
-        </div>
       </div>
 
-      {bookedToast && (
-        <div
-          style={{
-            background: "#dcfce7",
-            border: "1px solid #86efac",
-            color: "#166534",
-            padding: "0.7rem 1rem",
-            borderRadius: 12,
-            marginBottom: "1rem",
-            fontWeight: 600,
-            display: "flex",
-            alignItems: "center",
-            gap: "0.5rem",
-          }}
-        >
-          <CheckCircle2 size={18} /> {bookedToast}
-        </div>
-      )}
-
-      {/* Top Two-Column Grid */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "1.25fr 1fr",
-          gap: "1.15rem",
-          marginBottom: "1.15rem",
-        }}
-      >
-        <div style={{ display: "flex", flexDirection: "column", gap: "1.15rem" }}>
-          {/* EHR Card */}
-          <div className="vb-card" style={{ padding: "1.2rem" }}>
+      {/* Top Two-Column Grid: EHR + Telemedicine */}
+      <div className="vb-dash-top-grid">
+        {/* EHR Card */}
+        <div className="vb-card" style={{ padding: "1.2rem" }}>
             <div
               style={{
                 display: "flex",
@@ -140,7 +80,6 @@ export function PatientDashboardPage() {
               {[
                 { key: "history", label: "Medical History" },
                 { key: "prescriptions", label: "Prescriptions" },
-                { key: "labs", label: "Lab Reports" },
                 { key: "allergies", label: "Allergies" },
               ].map((t) => (
                 <button
@@ -199,24 +138,6 @@ export function PatientDashboardPage() {
                   </div>
                 ))}
 
-              {ehrTab === "labs" &&
-                (record?.labReports || []).map((lab, i) => (
-                  <div
-                    key={i}
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      padding: "0.55rem 0.75rem",
-                      background: "#f7fbfe",
-                      borderRadius: 10,
-                      fontSize: "0.86rem",
-                    }}
-                  >
-                    <strong>{lab.title}</strong>
-                    <span style={{ color: "#0b848c" }}>{lab.status}</span>
-                  </div>
-                ))}
-
               {ehrTab === "allergies" &&
                 (record?.allergies || []).map((al, i) => (
                   <div
@@ -235,153 +156,49 @@ export function PatientDashboardPage() {
             </div>
           </div>
 
-          {/* Telemedicine Quick Card */}
-          <div className="vb-card" style={{ padding: "1.2rem" }}>
+        {/* Telemedicine Quick Card */}
+        <div className="vb-card" style={{ padding: "1.2rem", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+          <div>
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.9rem" }}>
               <Video size={20} color="#0b848c" />
               <h3 style={{ fontSize: "1.08rem" }}>Telemedicine</h3>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "0.75rem" }}>
-              {[
-                { label: "Video", icon: Video, active: true },
-                { label: "Audio", icon: Phone, active: false },
-                { label: "Chat", icon: MessageSquare, active: false },
-              ].map((m) => {
-                const Icon = m.icon;
-                return (
-                  <button
-                    key={m.label}
-                    type="button"
-                    onClick={() => navigate("/patient/telemedicine")}
-                    style={{
-                      border: m.active ? "1.5px solid #99dfe3" : "1px solid #e1edf5",
-                      background: m.active ? "#dff6f7" : "#f4f8fc",
-                      borderRadius: 14,
-                      padding: "0.95rem 0.5rem",
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      gap: "0.45rem",
-                      fontWeight: 600,
-                      color: "#0C2454",
-                      cursor: "pointer",
-                    }}
-                  >
-                    <Icon size={22} color={m.active ? "#0b848c" : "#1e3a6e"} />
-                    <span>{m.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <p style={{ fontSize: "0.86rem", color: "#4e6785", marginBottom: "1rem", lineHeight: 1.5 }}>
+              Connect instantly with your doctor through secure video, audio, or live clinical chat.
+            </p>
           </div>
-        </div>
-
-        {/* Nearby Doctors Card */}
-        <div className="vb-card" style={{ padding: "1.2rem", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", marginBottom: "0.75rem" }}>
-              <MapPin size={19} color="#0b848c" />
-              <h3 style={{ fontSize: "1.08rem" }}>Nearby Doctors</h3>
-            </div>
-
-            {/* Stylized Mini Map */}
-            <div
-              onClick={() => navigate("/patient/find-doctors")}
-              style={{
-                height: 150,
-                borderRadius: 14,
-                background: "linear-gradient(135deg, #dcedf8 0%, #e7f5f1 60%, #dceef7 100%)",
-                border: "1px solid #d4e6f2",
-                position: "relative",
-                overflow: "hidden",
-                marginBottom: "0.85rem",
-                cursor: "pointer",
-              }}
-            >
-              <svg width="100%" height="100%" viewBox="0 0 320 150" style={{ opacity: 0.55 }}>
-                <path d="M0 45 L320 95 M60 0 L130 150 M220 0 L185 150 M0 115 L320 40" stroke="#ffffff" strokeWidth="6" />
-                <path d="M0 80 L320 80 M155 0 L155 150" stroke="#ffffff" strokeWidth="3.5" />
-              </svg>
-              {[
-                { x: "22%", y: "34%" },
-                { x: "52%", y: "52%", pulse: true },
-                { x: "78%", y: "36%" },
-                { x: "38%", y: "74%" },
-              ].map((p, idx) => (
-                <div
-                  key={idx}
-                  style={{
-                    position: "absolute",
-                    left: p.x,
-                    top: p.y,
-                    transform: "translate(-50%, -50%)",
-                    width: p.pulse ? 26 : 22,
-                    height: p.pulse ? 26 : 22,
-                    borderRadius: "50%",
-                    background: p.pulse ? "#2563eb" : "#0b848c",
-                    border: "3px solid #ffffff",
-                    boxShadow: "0 3px 10px rgba(12,36,84,0.22)",
-                  }}
-                />
-              ))}
-            </div>
-
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginBottom: "0.9rem" }}>
-              {["Specialty", "Fees", "Availability", "Clinic/Hospital", "Languages", "Insurance"].map((tag) => (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "0.75rem" }}>
+            {[
+              { label: "Video", icon: Video, active: true },
+              { label: "Audio", icon: Phone, active: false },
+              { label: "Chat", icon: MessageSquare, active: false },
+            ].map((m) => {
+              const Icon = m.icon;
+              return (
                 <button
-                  key={tag}
+                  key={m.label}
                   type="button"
-                  onClick={() => navigate("/patient/find-doctors")}
+                  onClick={() => navigate("/patient/telemedicine")}
                   style={{
-                    background: "#f2f7fc",
-                    border: "1px solid #dce8f2",
-                    borderRadius: 8,
-                    padding: "0.28rem 0.55rem",
-                    fontSize: "0.74rem",
-                    color: "#2b4670",
+                    border: m.active ? "1.5px solid #99dfe3" : "1px solid #e1edf5",
+                    background: m.active ? "#dff6f7" : "#f4f8fc",
+                    borderRadius: 14,
+                    padding: "1.15rem 0.5rem",
+                    display: "flex",
+                    flexDirection: "column",
+                    alignItems: "center",
+                    gap: "0.45rem",
+                    fontWeight: 600,
+                    color: "#0C2454",
                     cursor: "pointer",
                   }}
                 >
-                  {tag} ▾
+                  <Icon size={22} color={m.active ? "#0b848c" : "#1e3a6e"} />
+                  <span>{m.label}</span>
                 </button>
-              ))}
-            </div>
-
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "0.75rem",
-                padding: "0.65rem",
-                borderRadius: 12,
-                background: "#f8fcff",
-                border: "1px solid #e4eff7",
-                marginBottom: "0.85rem",
-              }}
-            >
-              <DoctorAvatar id="meera" size={48} rounded="12px" />
-              <div>
-                <div style={{ fontWeight: 700, color: "#0C2454", fontSize: "0.95rem" }}>
-                  {featuredDoc.name}
-                </div>
-                <div style={{ fontSize: "0.8rem", color: "#526a88" }}>
-                  {featuredDoc.specialty} • {featuredDoc.distanceKm} km
-                </div>
-                <div style={{ fontSize: "0.8rem", color: "#0C2454", fontWeight: 600, display: "flex", alignItems: "center", gap: 4 }}>
-                  <Star size={13} fill="#f59e0b" color="#f59e0b" /> {featuredDoc.rating}
-                </div>
-              </div>
-            </div>
+              );
+            })}
           </div>
-
-          <button
-            type="button"
-            className="vb-btn-primary-rect"
-            style={{ width: "100%", padding: "0.75rem" }}
-            onClick={handleQuickBook}
-          >
-            Book Appointment
-          </button>
         </div>
       </div>
 
@@ -392,7 +209,7 @@ export function PatientDashboardPage() {
           <h3 style={{ fontSize: "1.08rem" }}>AI Assistant</h3>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 0.9fr 1fr", gap: "1rem", alignItems: "stretch" }}>
+        <div className="vb-ai-triage-grid">
           <div>
             <div style={{ fontWeight: 700, fontSize: "0.9rem", marginBottom: "0.35rem" }}>Symptom Checker</div>
             <div style={{ fontSize: "0.8rem", color: "#556d8c", marginBottom: "0.45rem" }}>
@@ -424,16 +241,7 @@ export function PatientDashboardPage() {
             </button>
           </div>
 
-          <div
-            style={{
-              borderLeft: "1px solid #e6eff7",
-              borderRight: "1px solid #e6eff7",
-              padding: "0 1rem",
-              display: "flex",
-              flexDirection: "column",
-              justifyContent: "space-between",
-            }}
-          >
+          <div className="vb-ai-triage-mid">
             <div>
               <div style={{ fontWeight: 700, fontSize: "0.9rem", marginBottom: "0.65rem" }}>
                 Triage Result:

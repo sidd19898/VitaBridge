@@ -1,4 +1,5 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { api } from "../services/api";
 
 const AuthContext = createContext(null);
 
@@ -26,26 +27,55 @@ export function AuthProvider({ children }) {
     }
   });
 
-  function signInUser(userData, token) {
+  useEffect(() => {
+    const token = localStorage.getItem("vb_token");
+    if (!token) return;
+
+    api
+      .getMe()
+      .then((res) => {
+        if (!res?.user) return;
+        setUser((prev) => {
+          const merged = { ...(prev || {}), ...res.user };
+          localStorage.setItem("vb_user", JSON.stringify(merged));
+          return merged;
+        });
+      })
+      .catch(() => {});
+  }, []);
+
+  const signInUser = useCallback((userData, token) => {
     if (token) localStorage.setItem("vb_token", token);
     localStorage.setItem("vb_user", JSON.stringify(userData));
     setUser(userData);
-  }
+  }, []);
 
-  function switchRole(role) {
+  const updateUser = useCallback((partial) => {
+    setUser((prev) => {
+      const next = { ...(prev || DEFAULT_PATIENT), ...partial };
+      try {
+        localStorage.setItem("vb_user", JSON.stringify(next));
+      } catch {
+        // Ignore storage quota issues while keeping in-memory state updated
+      }
+      return next;
+    });
+  }, []);
+
+  const switchRole = useCallback((role) => {
     const nextUser = role === "doctor" ? DEFAULT_DOCTOR : DEFAULT_PATIENT;
     localStorage.setItem("vb_user", JSON.stringify(nextUser));
     setUser(nextUser);
-  }
+  }, []);
 
-  function signOut() {
+  const signOut = useCallback(() => {
     localStorage.removeItem("vb_token");
     localStorage.removeItem("vb_user");
     setUser(DEFAULT_PATIENT);
-  }
+  }, []);
 
   return (
-    <AuthContext.Provider value={{ user, signInUser, switchRole, signOut }}>
+    <AuthContext.Provider value={{ user, signInUser, updateUser, switchRole, signOut }}>
       {children}
     </AuthContext.Provider>
   );
