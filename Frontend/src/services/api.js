@@ -42,6 +42,14 @@ export const api = {
     return request(`/doctors${qs ? `?${qs}` : ""}`);
   },
   getNearbyDoctors: (lng, lat) => request(`/doctors/nearby?lng=${lng}&lat=${lat}`),
+  trackClinicDistance: (payload) =>
+    request("/doctors/track-distance", { method: "POST", body: JSON.stringify(payload) }),
+  findNearbyDoctorsFromMap: (payload) =>
+    request("/doctors/nearby-search", { method: "POST", body: JSON.stringify(payload) }),
+  getDoctorReviews: (doctorName = "") =>
+    request(`/doctors/reviews${doctorName ? `?doctorName=${encodeURIComponent(doctorName)}` : ""}`),
+  createDoctorReview: (payload) =>
+    request("/doctors/reviews", { method: "POST", body: JSON.stringify(payload) }),
   getDoctorProfile: (email = "meera@vitabridge.in") => {
     const token = getAuthToken();
     if (token) {
@@ -115,10 +123,18 @@ export const api = {
     ).toString();
     return request(`/appointments${qs ? `?${qs}` : ""}`);
   },
+  getAppointmentQueueSummary: (params = {}) => {
+    const qs = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== "")
+    ).toString();
+    return request(`/appointments/queue-summary${qs ? `?${qs}` : ""}`);
+  },
   createAppointment: (payload) =>
     request("/appointments", { method: "POST", body: JSON.stringify(payload) }),
   updateAppointment: (id, payload) =>
     request(`/appointments/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  cancelAppointment: (id, payload = {}) =>
+    request(`/appointments/${id}/cancel`, { method: "PATCH", body: JSON.stringify(payload) }),
   getPrescriptions: (search = "", doctorName = "", patientCode = "") => {
     const qs = new URLSearchParams();
     if (search) qs.set("search", search);
@@ -131,6 +147,8 @@ export const api = {
     request("/prescriptions", { method: "POST", body: JSON.stringify(payload) }),
   aiChat: (payload) =>
     request("/ai/chat", { method: "POST", body: JSON.stringify(payload) }),
+  recommendDoctorsByAi: (payload) =>
+    request("/ai/recommend-doctors", { method: "POST", body: JSON.stringify(payload) }),
   getTeleconsultMessages: (roomId) =>
     request(`/teleconsult/messages?roomId=${encodeURIComponent(roomId)}`),
   sendTeleconsultMessage: (payload) =>

@@ -9,6 +9,7 @@ import PatientRecord from "../models/PatientRecord.js";
 import Appointment from "../models/Appointment.js";
 import Prescription from "../models/Prescription.js";
 import Connection from "../models/Connection.js";
+import DoctorReview from "../models/DoctorReview.js";
 
 /**
  * Populate MongoDB with realistic VitaBridge sample data when collections are empty.
@@ -726,6 +727,81 @@ export async function seedDatabase() {
       { patientCode: "P00127", patientName: "Aditya Rao", doctorName: "Dr. Meera Sharma", doctorEmail: "meera@vitabridge.in", status: "accepted" },
       { patientCode: "P00128", patientName: "Siddhant Angane", doctorName: "Dr. Meera Sharma", doctorEmail: "meera@vitabridge.in", status: "accepted" },
       { patientCode: "P00126", patientName: "Diya Patel", doctorName: "Dr. Priya Nair", doctorEmail: "priya@vitabridge.in", status: "accepted" },
+    ]);
+  }
+
+  // Ensure seeded doctors have 3-tier mode fees (Physical > Video > Chat) & specialty qualifications
+  await Doctor.updateOne(
+    { name: "Dr. Meera Sharma", "fees.physical": { $exists: false } },
+    { $set: { fees: { physical: 700, video: 500, chat: 300 }, fee: 500 } }
+  );
+  await Doctor.updateOne(
+    { name: "Dr. Rajesh Kumar", "fees.physical": { $exists: false } },
+    {
+      $set: {
+        fees: { physical: 900, video: 700, chat: 450 },
+        fee: 700,
+        qualifications: "MBBS, MD, DM (Cardiology)",
+        experienceYears: "12 Years",
+      },
+    }
+  );
+  await Doctor.updateOne(
+    { name: "Dr. Priya Nair", "fees.physical": { $exists: false } },
+    {
+      $set: {
+        fees: { physical: 800, video: 600, chat: 350 },
+        fee: 600,
+        qualifications: "MBBS, MD (Dermatology)",
+        experienceYears: "8 Years",
+      },
+    }
+  );
+
+  // Seed initial patient reviews visible to doctors and patients
+  const reviewCount = await DoctorReview.countDocuments();
+  if (reviewCount === 0) {
+    await DoctorReview.insertMany([
+      {
+        doctorName: "Dr. Meera Sharma",
+        doctorEmail: "meera.sharma@vitabridge.in",
+        patientCode: "P00128",
+        patientName: "Siddhant Angane",
+        rating: 5,
+        title: "Thorough and calm consultation",
+        comment: "Listened carefully to all symptoms and explained the blood test report clearly.",
+        consultationMode: "Video Consultation",
+      },
+      {
+        doctorName: "Dr. Meera Sharma",
+        doctorEmail: "meera.sharma@vitabridge.in",
+        patientCode: "P00124",
+        patientName: "Neha Kapoor",
+        rating: 5,
+        title: "Very supportive follow-up care",
+        comment: "Prompt e-prescription and clear diet/lifestyle plan. Highly recommended!",
+        consultationMode: "Physical Consultation",
+      },
+      {
+        doctorName: "Dr. Rajesh Kumar",
+        doctorEmail: "rajesh@vitabridge.in",
+        patientCode: "P00123",
+        patientName: "Aarav Sharma",
+        rating: 5,
+        title: "Excellent cardiac evaluation",
+        comment: "Detailed ECG interpretation and practical preventive heart care guidance.",
+        consultationMode: "Physical Consultation",
+      },
+      {
+        doctorName: "Dr. Priya Nair",
+        doctorEmail: "priya@vitabridge.in",
+        patientCode: "P00126",
+        patientName: "Diya Patel",
+        rating: 5,
+        title: "Effective dermatitis treatment",
+        comment: "Skin rash cleared up quickly with the prescribed routine.",
+        consultationMode: "Chat Consultation",
+      },
     ]);
   }
 }

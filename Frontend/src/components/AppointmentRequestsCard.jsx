@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Calendar, CheckCircle2, Clock, UserCheck, XCircle } from "lucide-react";
+import { Building2, Calendar, CheckCircle2, Clock, Hash, UserCheck, XCircle } from "lucide-react";
 import { api } from "../services/api";
 import { DoubleConfirmModal } from "./DoubleConfirmModal";
 
@@ -56,11 +56,17 @@ export function AppointmentRequestsCard({ doctorName, onAccepted, compactWhenEmp
         doctorName,
       });
       await loadRequests();
+      const amt = res.data?.paymentAmount || pendingAction.req.paymentAmount || 500;
       if (pendingAction.status === "Confirmed") {
-        setFeedback(`Accepted ${pendingAction.req.patientName}. Previous EHR access is now unlocked.`);
+        setFeedback(`Accepted ${pendingAction.req.patientName}. Payment of ₹${amt} is accepted and previous EHR access is now unlocked.`);
         onAccepted?.(res.data);
+      } else if (res.promotedAppointment) {
+        setFeedback(
+          `Rejected ${pendingAction.req.patientName} (₹${amt} refunded to patient). Slot (${pendingAction.req.timeSlot}) was automatically assigned to ${res.promotedAppointment.patientName} (next in queue).`
+        );
+        onAccepted?.(res.promotedAppointment);
       } else {
-        setFeedback(`Rejected appointment request from ${pendingAction.req.patientName}.`);
+        setFeedback(`Rejected appointment request from ${pendingAction.req.patientName}. Full refund of ₹${amt} issued.`);
       }
       setPendingAction(null);
       setTimeout(() => setFeedback(""), 5000);
@@ -135,10 +141,25 @@ export function AppointmentRequestsCard({ doctorName, onAccepted, compactWhenEmp
               }}
             >
               <div>
-                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.22rem" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.22rem", flexWrap: "wrap" }}>
                   <strong style={{ fontSize: "0.96rem", color: "#0C2454" }}>{req.patientName}</strong>
                   <span style={{ fontSize: "0.76rem", fontWeight: 700, color: "#0b848c", background: "#dff4f6", padding: "0.14rem 0.5rem", borderRadius: 9999 }}>
                     {req.patientCode || "P00128"}
+                  </span>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: "0.74rem", fontWeight: 700, color: "#fff", background: "#075b67", padding: "0.14rem 0.5rem", borderRadius: 9999 }}>
+                    <Hash size={11} /> Appt #{req.appointmentNumber || 1}
+                  </span>
+                  <span
+                    style={{
+                      fontSize: "0.74rem",
+                      fontWeight: 700,
+                      color: req.isWaitlisted ? "#b45309" : "#15803d",
+                      background: req.isWaitlisted ? "#fef3c7" : "#dcfce7",
+                      padding: "0.14rem 0.5rem",
+                      borderRadius: 9999,
+                    }}
+                  >
+                    {req.isWaitlisted ? `Queue #${req.queuePosition}` : "Queue #1 · Slot Holder"}
                   </span>
                 </div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: "0.85rem", fontSize: "0.82rem", color: "#526a88" }}>
@@ -148,7 +169,18 @@ export function AppointmentRequestsCard({ doctorName, onAccepted, compactWhenEmp
                   <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                     <Clock size={13} color="#0b848c" /> {req.timeSlot}
                   </span>
-                  <span>{req.mode}</span>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontWeight: 600, color: "#0C2454" }}>
+                    {(req.mode || "").toLowerCase().includes("physical") && <Building2 size={13} color="#0b848c" />}
+                    {req.mode}
+                  </span>
+                  {req.estimatedReachTime && (
+                    <span style={{ color: "#075b67", fontWeight: 600 }}>
+                      Clinic Reach: {req.estimatedReachTime}
+                    </span>
+                  )}
+                  <span style={{ background: "#e0f2fe", color: "#0369a1", padding: "0.1rem 0.5rem", borderRadius: 9999, fontWeight: 700, fontSize: "0.75rem" }}>
+                    Paid ₹{req.paymentAmount || 500} ({req.paymentMethod || "UPI"})
+                  </span>
                 </div>
               </div>
 

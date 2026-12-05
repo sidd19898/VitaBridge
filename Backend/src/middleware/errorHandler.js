@@ -11,7 +11,8 @@ export function notFound(req, res, next) {
  * Centralized Express error handler.
  */
 export function errorHandler(err, req, res, _next) {
-  const statusCode = res.statusCode && res.statusCode !== 200 ? res.statusCode : 500;
+  const statusCode =
+    err.statusCode || (res.statusCode && res.statusCode !== 200 ? res.statusCode : 500);
 
   res.status(statusCode).json({
     success: false,

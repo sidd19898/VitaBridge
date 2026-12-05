@@ -54,7 +54,7 @@ const doctorProfileSchema = new mongoose.Schema(
       {
         consultationType: {
           type: String,
-          enum: ["clinic", "online", "home_visit"],
+          enum: ["physical", "video", "chat", "clinic", "online", "home_visit"],
         },
         amount: {
           type: Number,

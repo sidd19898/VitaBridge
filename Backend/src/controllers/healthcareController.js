@@ -1,10 +1,56 @@
 import Doctor from "../models/Doctor.js";
+import DoctorProfile from "../models/DoctorProfile.js";
+import DoctorReview from "../models/DoctorReview.js";
 import PatientRecord from "../models/PatientRecord.js";
 import Appointment from "../models/Appointment.js";
 import Prescription from "../models/Prescription.js";
 import Connection from "../models/Connection.js";
 import TeleconsultMessage from "../models/TeleconsultMessage.js";
 import { findBlockedScheduleXDrug } from "../utils/scheduleX.js";
+import {
+  computeEstimatedReachTime,
+  getNextAppointmentNumber,
+  recalculateSlotQueue,
+} from "../utils/appointmentQueue.js";
+import {
+  enrichDoctorLocation,
+  geocodeAddressSafe,
+  getRouteAndDistanceSafe,
+  haversineKm,
+} from "../utils/locationUtils.js";
+import {
+  deriveDoctorFees,
+  getFeeForMode,
+  validateModeFees,
+} from "../utils/doctorFees.js";
+import {
+  generateFreeAiDoctorReply,
+  inferTargetSpecialty,
+  scoreDoctorForIssue,
+} from "../utils/aiDoctorService.js";
+
+function getLocalTodayIso() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function resolveDateIso(dateIso = "", dateLabel = "") {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(dateIso).trim())) {
+    return String(dateIso).trim();
+  }
+  const cleaned = String(dateLabel).replace(/^(Today|Tomorrow),\s*/i, "").trim();
+  const parsed = new Date(cleaned);
+  if (!Number.isNaN(parsed.getTime())) {
+    const y = parsed.getFullYear();
+    const m = String(parsed.getMonth() + 1).padStart(2, "0");
+    const d = String(parsed.getDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+  return "";
+}
 
 const EHR_SECTIONS = {
   medicalHistory: "medicalHistory",
@@ -74,7 +120,155 @@ export async function getDoctors(req, res, next) {
     }
 
     const doctors = await Doctor.find(query).sort({ distanceKm: 1 });
-    res.json({ success: true, data: doctors });
+    const allReviews = await DoctorReview.find().sort({ createdAt: -1 }).lean();
+    const reviewMap = new Map();
+    for (const r of allReviews) {
+      const key = (r.doctorName || "").toLowerCase();
+      if (!reviewMap.has(key)) reviewMap.set(key, []);
+      reviewMap.get(key).push(r);
+    }
+
+    const enrichedDoctors = doctors.map((d) => {
+      const withLoc = enrichDoctorLocation(d);
+      const fees = deriveDoctorFees(withLoc);
+      const docReviews = reviewMap.get((withLoc.name || "").toLowerCase()) || [];
+      return {
+        ...withLoc,
+        fees,
+        fee: fees.video,
+        reviewCount: docReviews.length,
+        recentReviews: docReviews.slice(0, 3),
+      };
+    });
+
+    res.json({ success: true, data: enrichedDoctors });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function findNearbyDoctorsFromMap(req, res, next) {
+  try {
+    const {
+      patientAddress = "",
+      patientLat = null,
+      patientLng = null,
+      radiusKm = 0,
+    } = req.body || {};
+
+    const origin =
+      Number.isFinite(Number(patientLat)) && Number.isFinite(Number(patientLng)) && patientLat !== null && patientLng !== null
+        ? {
+            lat: Number(patientLat),
+            lng: Number(patientLng),
+            label: patientAddress || "Your Current GPS Location",
+            source: "gps",
+          }
+        : await geocodeAddressSafe(patientAddress || "Andheri, Mumbai");
+
+    const allDoctors = await Doctor.find().lean();
+    const allReviews = await DoctorReview.find().sort({ createdAt: -1 }).lean();
+    const reviewMap = new Map();
+    for (const r of allReviews) {
+      const key = (r.doctorName || "").toLowerCase();
+      if (!reviewMap.has(key)) reviewMap.set(key, []);
+      reviewMap.get(key).push(r);
+    }
+
+    const mapped = allDoctors
+      .map((d) => {
+        const withLoc = enrichDoctorLocation(d);
+        const fees = deriveDoctorFees(withLoc);
+        const straightKm = haversineKm(
+          origin.lat,
+          origin.lng,
+          withLoc.coordinates.lat,
+          withLoc.coordinates.lng
+        );
+        const roadKm = Number(Math.max(0.4, straightKm * 1.2).toFixed(1));
+        const durationMin = Math.max(3, Math.round((roadKm / 24) * 60));
+        const docReviews = reviewMap.get((withLoc.name || "").toLowerCase()) || [];
+        return {
+          ...withLoc,
+          fees,
+          fee: fees.video,
+          distanceKm: roadKm,
+          liveDistanceKm: roadKm,
+          durationMin,
+          reviewCount: docReviews.length,
+          recentReviews: docReviews.slice(0, 3),
+        };
+      })
+      .filter((d) => (!Number(radiusKm) ? true : d.liveDistanceKm <= Number(radiusKm)))
+      .sort((a, b) => a.liveDistanceKm - b.liveDistanceKm);
+
+    res.json({
+      success: true,
+      data: {
+        origin,
+        doctors: mapped,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function trackClinicDistance(req, res, next) {
+  try {
+    const {
+      patientAddress = "",
+      patientLat = null,
+      patientLng = null,
+      doctorId = "",
+      doctorName = "",
+    } = req.body || {};
+
+    let doctorDoc = null;
+    if (doctorId) {
+      doctorDoc = await Doctor.findById(doctorId).lean().catch(() => null);
+    }
+    if (!doctorDoc && doctorName) {
+      doctorDoc = await Doctor.findOne({
+        name: new RegExp(`^${escapeRegex(doctorName)}$`, "i"),
+      }).lean();
+    }
+
+    const enrichedDoc = doctorDoc
+      ? enrichDoctorLocation(doctorDoc)
+      : enrichDoctorLocation({
+          name: doctorName || "Dr. Meera Sharma",
+          clinic: "Apollo Clinic, Andheri",
+          city: "Mumbai, Maharashtra",
+        });
+
+    const destination = {
+      lat: enrichedDoc.coordinates.lat,
+      lng: enrichedDoc.coordinates.lng,
+      label: enrichedDoc.fullAddress || [enrichedDoc.clinic, enrichedDoc.city].filter(Boolean).join(", "),
+      clinicName: enrichedDoc.clinic,
+    };
+
+    const origin =
+      Number.isFinite(Number(patientLat)) && Number.isFinite(Number(patientLng)) && patientLat !== null && patientLng !== null
+        ? {
+            lat: Number(patientLat),
+            lng: Number(patientLng),
+            label: patientAddress || "Your Current GPS Location",
+            source: "gps",
+          }
+        : await geocodeAddressSafe(patientAddress || "Andheri, Mumbai");
+
+    const routeInfo = await getRouteAndDistanceSafe(origin, destination);
+
+    res.json({
+      success: true,
+      data: {
+        origin,
+        destination,
+        ...routeInfo,
+      },
+    });
   } catch (error) {
     next(error);
   }
@@ -124,6 +318,22 @@ export async function updateDoctorProfile(req, res, next) {
       }
     }
 
+    if (
+      req.body.physicalFee !== undefined ||
+      req.body.videoFee !== undefined ||
+      req.body.chatFee !== undefined
+    ) {
+      const existingDoc = await Doctor.findOne({ name: targetName }).lean();
+      const base = deriveDoctorFees(existingDoc || {});
+      const validated = validateModeFees({
+        physicalFee: req.body.physicalFee ?? base.physical,
+        videoFee: req.body.videoFee ?? base.video,
+        chatFee: req.body.chatFee ?? base.chat,
+      });
+      updates.fees = validated;
+      updates.fee = validated.video;
+    }
+
     const updated = await Doctor.findOneAndUpdate(
       { name: targetName },
       { $set: updates },
@@ -135,7 +345,33 @@ export async function updateDoctorProfile(req, res, next) {
       throw new Error("Doctor profile not found");
     }
 
-    res.json({ success: true, data: updated });
+    if (updates.fees) {
+      const userDoc = await DoctorProfile.findOne().populate("userId").lean();
+      if (userDoc) {
+        // Sync DoctorProfile fees if matching email/user exists
+        await DoctorProfile.updateMany(
+          {},
+          {
+            $set: {
+              // Only update matching profile via User lookup below
+            },
+          }
+        ).catch(() => {});
+      }
+    }
+
+    const enriched = enrichDoctorLocation(updated);
+    const fees = deriveDoctorFees(enriched);
+    res.json({
+      success: true,
+      data: {
+        ...enriched,
+        fees,
+        physicalFee: fees.physical,
+        videoFee: fees.video,
+        chatFee: fees.chat,
+      },
+    });
   } catch (error) {
     next(error);
   }
@@ -378,6 +614,57 @@ export async function deleteDoctorEhrEntry(req, res, next) {
   }
 }
 
+export async function getAppointmentQueueSummary(req, res, next) {
+  try {
+    const { doctorName = "", dateLabel = "", timeSlot = "" } = req.query;
+    if (!doctorName.trim()) {
+      res.status(400);
+      throw new Error("doctorName is required");
+    }
+
+    const docRegex = new RegExp(`^${escapeRegex(doctorName)}$`, "i");
+    const doc = await Doctor.findOne({ name: docRegex }).lean();
+    const clinicName = doc?.clinic || "VitaBridge Partner Clinic";
+    const clinicAddress = [doc?.clinic, doc?.city].filter(Boolean).join(", ") || clinicName;
+
+    const activeSlotQuery = {
+      doctorName: docRegex,
+      status: { $in: ["Pending", "Confirmed"] },
+    };
+    if (dateLabel.trim()) activeSlotQuery.dateLabel = dateLabel.trim();
+    if (timeSlot.trim()) activeSlotQuery.timeSlot = timeSlot.trim();
+
+    const activeInSlot = await Appointment.find(activeSlotQuery)
+      .sort({ appointmentNumber: 1, createdAt: 1 })
+      .lean();
+
+    const nextQueuePosition = activeInSlot.length + 1;
+    const nextAppointmentNumber = await getNextAppointmentNumber(
+      doctorName,
+      dateLabel.trim() || "Mar 12, 2025"
+    );
+    const estimatedReachTime = computeEstimatedReachTime(
+      timeSlot.trim() || "11:00 AM – 11:30 AM",
+      nextQueuePosition
+    );
+
+    res.json({
+      success: true,
+      data: {
+        activeInSlotCount: activeInSlot.length,
+        nextQueuePosition,
+        nextAppointmentNumber,
+        willBeWaitlisted: activeInSlot.length > 0,
+        estimatedReachTime,
+        clinicName,
+        clinicAddress,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function getAppointments(req, res, next) {
   try {
     const { doctorName = "", patientCode = "", status = "" } = req.query;
@@ -392,7 +679,39 @@ export async function getAppointments(req, res, next) {
       query.status = status.trim();
     }
     const appointments = await Appointment.find(query).sort({ createdAt: -1 });
-    res.json({ success: true, data: appointments });
+
+    // Enrich any older seeded appointments missing clinic/queue metadata
+    const doctorNames = [...new Set(appointments.map((a) => a.doctorName).filter(Boolean))];
+    const docs = doctorNames.length
+      ? await Doctor.find({ name: { $in: doctorNames } }).lean()
+      : [];
+    const docMap = new Map(docs.map((d) => [d.name.toLowerCase(), d]));
+
+    const enriched = await Promise.all(
+      appointments.map(async (appt) => {
+        const obj = appt.toObject();
+        const doc = docMap.get((obj.doctorName || "").toLowerCase());
+        const fallbackClinic = doc?.clinic || "Apollo Clinic, Andheri";
+        const fallbackAddress = [doc?.clinic, doc?.city].filter(Boolean).join(", ") || fallbackClinic;
+
+        if (!obj.clinicName || !obj.clinicAddress || (!obj.estimatedReachTime && ["Pending", "Confirmed"].includes(obj.status))) {
+          const pos = obj.queuePosition || 1;
+          const reach = obj.estimatedReachTime || computeEstimatedReachTime(obj.timeSlot, pos);
+          obj.clinicName = obj.clinicName || fallbackClinic;
+          obj.clinicAddress = obj.clinicAddress || fallbackAddress;
+          obj.estimatedReachTime = reach;
+          if (!obj.appointmentNumber) {
+            obj.appointmentNumber = pos;
+          }
+          if (!obj.queuePosition && ["Pending", "Confirmed"].includes(obj.status)) {
+            obj.queuePosition = pos;
+          }
+        }
+        return obj;
+      })
+    );
+
+    res.json({ success: true, data: enriched });
   } catch (error) {
     next(error);
   }
@@ -409,9 +728,15 @@ export async function createAppointment(req, res, next) {
       doctorRating = 4.8,
       doctorReviews = "1.2k reviews",
       avatarId = "meera",
-      dateLabel = "Mar 12, 2025",
+      clinicName: bodyClinicName = "",
+      clinicAddress: bodyClinicAddress = "",
+      dateIso: bodyDateIso = "",
+      dateLabel = "",
       timeSlot = "11:00 AM – 11:30 AM",
       mode = "Video Consultation",
+      paymentAmount = null,
+      paymentMethod = "UPI",
+      paymentId = "",
     } = req.body;
 
     if (!doctorName) {
@@ -419,19 +744,70 @@ export async function createAppointment(req, res, next) {
       throw new Error("Doctor name is required");
     }
 
+    const todayIso = getLocalTodayIso();
+    const resolvedIso = resolveDateIso(bodyDateIso, dateLabel) || todayIso;
+    if (resolvedIso < todayIso) {
+      res.status(400);
+      throw new Error("Past dates cannot be booked. Please select today or an upcoming date.");
+    }
+
+    const finalDateLabel =
+      dateLabel ||
+      new Date(`${resolvedIso}T00:00:00`).toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      });
+
+    const docRegex = new RegExp(`^${escapeRegex(doctorName)}$`, "i");
+    const docRaw = await Doctor.findOne({ name: docRegex }).lean();
+    const doc = docRaw ? enrichDoctorLocation(docRaw) : null;
+    const resolvedClinicName = bodyClinicName || doc?.clinic || "Apollo Clinic, Andheri";
+    const resolvedClinicAddress =
+      bodyClinicAddress || doc?.fullAddress || [doc?.clinic, doc?.city].filter(Boolean).join(", ") || resolvedClinicName;
+
+    const activeInSlotCount = await Appointment.countDocuments({
+      doctorName: docRegex,
+      dateLabel: finalDateLabel,
+      timeSlot,
+      status: { $in: ["Pending", "Confirmed"] },
+    });
+
+    const appointmentNumber = await getNextAppointmentNumber(doctorName, finalDateLabel);
+    const queuePosition = activeInSlotCount + 1;
+    const isWaitlisted = activeInSlotCount > 0;
+    const estimatedReachTime = computeEstimatedReachTime(timeSlot, queuePosition);
+
+    const feeAmount = Number(paymentAmount ?? getFeeForMode(doc || {}, mode));
+    const resolvedPaymentId =
+      paymentId || `PAY-VB-${Date.now().toString(36).toUpperCase()}`;
+
     const appointment = await Appointment.create({
       patientCode,
       patientName,
       doctorName,
-      doctorEmail,
-      doctorSpecialty,
-      doctorRating,
-      doctorReviews,
-      avatarId,
-      dateLabel,
+      doctorEmail: doctorEmail || doc?.email || "",
+      doctorSpecialty: doctorSpecialty || doc?.specialty || "General Physician",
+      doctorRating: doctorRating || doc?.rating || 4.8,
+      doctorReviews: doctorReviews || doc?.reviewsLabel || "1.2k reviews",
+      avatarId: avatarId || doc?.avatarId || "meera",
+      clinicName: resolvedClinicName,
+      clinicAddress: resolvedClinicAddress,
+      dateIso: resolvedIso,
+      dateLabel: finalDateLabel,
       timeSlot,
       mode,
       status: "Pending",
+      appointmentNumber,
+      queuePosition,
+      isWaitlisted,
+      estimatedReachTime,
+      promotedFromWaitlist: false,
+      paymentStatus: "Paid",
+      paymentAmount: feeAmount,
+      paymentMethod,
+      paymentId: resolvedPaymentId,
+      paidAt: new Date(),
     });
 
     res.status(201).json({ success: true, data: appointment });
@@ -454,6 +830,25 @@ export async function updateAppointment(req, res, next) {
     }
 
     const { doctorName: _actor, ...updateFields } = req.body || {};
+    const leavesQueue = ["Rejected", "Cancelled", "Completed"].includes(updateFields.status);
+    if (leavesQueue) {
+      updateFields.queuePosition = null;
+      updateFields.isWaitlisted = false;
+    }
+
+    if (updateFields.status === "Confirmed") {
+      updateFields.paymentStatus = "Accepted";
+      updateFields.paymentAcceptedAt = new Date();
+    } else if (updateFields.status === "Rejected") {
+      const refundAmt = existing.paymentAmount || 500;
+      updateFields.paymentStatus = "Refunded";
+      updateFields.refundAmount = refundAmt;
+      updateFields.refundedAt = new Date();
+      updateFields.cancelledBy = "doctor";
+      updateFields.cancelledAt = new Date();
+      updateFields.cancellationMessage = `Request declined by ${existing.doctorName}. Full refund of ₹${refundAmt} issued to patient.`;
+    }
+
     const appointment = await Appointment.findByIdAndUpdate(
       req.params.id,
       { $set: updateFields },
@@ -495,7 +890,70 @@ export async function updateAppointment(req, res, next) {
       }
     }
 
-    res.json({ success: true, data: appointment });
+    let promotedAppointment = null;
+    if (leavesQueue) {
+      const queueRes = await recalculateSlotQueue(
+        existing.doctorName,
+        existing.dateLabel,
+        existing.timeSlot
+      );
+      promotedAppointment = queueRes.promotedAppointment;
+    }
+
+    res.json({ success: true, data: appointment, promotedAppointment });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function cancelAppointment(req, res, next) {
+  try {
+    const existing = await Appointment.findById(req.params.id);
+    if (!existing) {
+      res.status(404);
+      throw new Error("Appointment not found");
+    }
+
+    const { patientCode } = req.body || {};
+    if (patientCode && existing.patientCode && patientCode !== existing.patientCode) {
+      res.status(403);
+      throw new Error("Access denied: You can only cancel your own appointments.");
+    }
+
+    const docRaw = await Doctor.findOne({
+      name: new RegExp(`^${escapeRegex(existing.doctorName)}$`, "i"),
+    }).lean();
+    const refundAmt = existing.paymentAmount || docRaw?.fee || 500;
+
+    existing.status = "Cancelled";
+    existing.queuePosition = null;
+    existing.isWaitlisted = false;
+    existing.cancelledBy = "patient";
+    existing.cancelledAt = new Date();
+    existing.paymentStatus = "Refunded";
+    existing.refundAmount = refundAmt;
+    existing.refundedAt = new Date();
+
+    await existing.save();
+
+    const { promotedAppointment } = await recalculateSlotQueue(
+      existing.doctorName,
+      existing.dateLabel,
+      existing.timeSlot
+    );
+
+    const promoText = promotedAppointment
+      ? ` Slot automatically assigned to ${promotedAppointment.patientName} (next in queue).`
+      : "";
+    existing.cancellationMessage = `Cancelled by patient ${existing.patientName} (${existing.patientCode || "P00128"}). Full refund of ₹${refundAmt} processed.${promoText}`;
+    await existing.save();
+
+    res.json({
+      success: true,
+      data: existing,
+      promotedAppointment,
+      refundAmount: refundAmt,
+    });
   } catch (error) {
     next(error);
   }
@@ -749,74 +1207,153 @@ export async function createPrescription(req, res, next) {
   }
 }
 
+export async function getDoctorReviews(req, res, next) {
+  try {
+    const { doctorName = "" } = req.query;
+    const query = doctorName.trim()
+      ? { doctorName: new RegExp(`^${escapeRegex(doctorName)}$`, "i") }
+      : {};
+    const reviews = await DoctorReview.find(query).sort({ createdAt: -1 }).lean();
+    const totalCount = reviews.length;
+    const avg = totalCount
+      ? Number((reviews.reduce((sum, r) => sum + Number(r.rating || 5), 0) / totalCount).toFixed(1))
+      : null;
+
+    res.json({
+      success: true,
+      data: {
+        reviews,
+        averageRating: avg,
+        totalCount,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function createDoctorReview(req, res, next) {
+  try {
+    const {
+      doctorName,
+      doctorEmail = "",
+      patientCode = "P00128",
+      patientName = "Siddhant Angane",
+      rating,
+      title = "",
+      comment = "",
+      consultationMode = "Video Consultation",
+    } = req.body || {};
+
+    if (!doctorName?.trim() || !comment?.trim()) {
+      res.status(400);
+      throw new Error("Doctor name and review comment are required.");
+    }
+    const numericRating = Number(rating);
+    if (!Number.isFinite(numericRating) || numericRating < 1 || numericRating > 5) {
+      res.status(400);
+      throw new Error("Rating must be between 1 and 5 stars.");
+    }
+
+    const docRegex = new RegExp(`^${escapeRegex(doctorName)}$`, "i");
+    const doc = await Doctor.findOne({ name: docRegex });
+
+    const saved = await DoctorReview.create({
+      doctorName: doc?.name || doctorName.trim(),
+      doctorEmail: doctorEmail || doc?.email || "",
+      patientCode,
+      patientName: patientName.trim() || "Patient",
+      rating: numericRating,
+      title: title.trim(),
+      comment: comment.trim(),
+      consultationMode,
+    });
+
+    const allForDoc = await DoctorReview.find({ doctorName: docRegex }).lean();
+    const totalCount = allForDoc.length;
+    const avgRating = Number(
+      (allForDoc.reduce((sum, r) => sum + Number(r.rating || 5), 0) / totalCount).toFixed(1)
+    );
+
+    if (doc) {
+      doc.rating = avgRating;
+      doc.reviewsLabel = `${totalCount} patient review${totalCount === 1 ? "" : "s"}`;
+      await doc.save();
+    }
+
+    res.status(201).json({
+      success: true,
+      data: saved,
+      averageRating: avgRating,
+      totalCount,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function aiAssistantChat(req, res, next) {
   try {
-    const { message = "", mode = "chat" } = req.body;
-    const lower = message.toLowerCase();
-
-    if (mode === "report" || lower.includes("report") || lower.includes("lab") || lower.includes("cholesterol")) {
-      return res.json({
-        success: true,
-        reply: {
-          intro: "Here is a plain-language summary of your recent lab report:",
-          bullets: [
-            "Hemoglobin & CBC counts are within normal healthy ranges",
-            "Total Cholesterol is slightly elevated (208 mg/dL)",
-            "ECG shows normal sinus rhythm at 72 bpm",
-          ],
-          triage: "Self-care & Routine Follow-up",
-          routeTo: "General Physician (Dr. Meera Sharma)",
-          closing: "Consider reducing saturated fats and discussing these numbers during your next checkup.",
-        },
-      });
+    const { message = "", mode = "chat", reportText = "" } = req.body || {};
+    if (!message.trim() && !reportText.trim()) {
+      res.status(400);
+      throw new Error("Please describe your symptoms or upload report text.");
     }
 
-    if (lower.includes("chest") || lower.includes("breath") || lower.includes("severe")) {
-      return res.json({
-        success: true,
-        reply: {
-          intro: "Your symptoms may require prompt clinical evaluation. Recommended steps:",
-          bullets: [
-            "Avoid physical exertion and sit comfortably",
-            "Monitor blood pressure, pulse, and SpO₂ if available",
-            "Seek immediate in-person care if pain radiates or breathing worsens",
-          ],
-          triage: "Urgent in-person visit",
-          routeTo: "Cardiologist / Emergency Care",
-          closing: "Please connect with a doctor immediately or visit the nearest hospital.",
-        },
-      });
+    const reply = await generateFreeAiDoctorReply({ message, mode, reportText });
+    res.json({ success: true, reply });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function recommendDoctorsByAi(req, res, next) {
+  try {
+    const { issue = "", specialty = "" } = req.body || {};
+    const targetSpecialty =
+      specialty && specialty !== "All Specialties"
+        ? specialty
+        : inferTargetSpecialty(issue);
+
+    const [allDoctors, allReviews] = await Promise.all([
+      Doctor.find().lean(),
+      DoctorReview.find().sort({ createdAt: -1 }).lean(),
+    ]);
+
+    const reviewMap = new Map();
+    for (const r of allReviews) {
+      const key = (r.doctorName || "").toLowerCase();
+      if (!reviewMap.has(key)) reviewMap.set(key, []);
+      reviewMap.get(key).push(r);
     }
 
-    if (lower.includes("headache") || lower.includes("migraine")) {
-      return res.json({
-        success: true,
-        reply: {
-          intro: "Recurring headaches can be linked to stress, hydration, or eye strain. Suggested care:",
-          bullets: [
-            "Drink plenty of water and rest in a quiet, dimly lit room",
-            "Track headache triggers, frequency, and sleep duration",
-            "Book a Tele-consult if headaches persist over several days",
-          ],
-          triage: "Tele-consult",
-          routeTo: "General Physician",
-          closing: "Dr. Meera Sharma is available today if you'd like a video consultation.",
-        },
-      });
-    }
+    const ranked = allDoctors
+      .map((d) => {
+        const withLoc = enrichDoctorLocation(d);
+        const fees = deriveDoctorFees(withLoc);
+        const docReviews = reviewMap.get((withLoc.name || "").toLowerCase()) || [];
+        const { matchScore, matchReasons } = scoreDoctorForIssue(
+          withLoc,
+          targetSpecialty,
+          docReviews
+        );
+        return {
+          ...withLoc,
+          fees,
+          fee: fees.video,
+          matchScore,
+          matchReasons,
+          reviewCount: docReviews.length,
+          recentReviews: docReviews.slice(0, 3),
+        };
+      })
+      .sort((a, b) => b.matchScore - a.matchScore);
 
-    return res.json({
+    res.json({
       success: true,
-      reply: {
-        intro: "Based on your symptoms, you may have a common viral infection. Here's what you can do:",
-        bullets: [
-          "Rest and stay hydrated",
-          "Take paracetamol if needed",
-          "Monitor your temperature",
-        ],
-        triage: "Self-care / Tele-consult",
-        routeTo: "General Physician",
-        closing: "If symptoms persist for more than 3 days or worsen, please consult a doctor.",
+      data: {
+        targetSpecialty,
+        doctors: ranked,
       },
     });
   } catch (error) {

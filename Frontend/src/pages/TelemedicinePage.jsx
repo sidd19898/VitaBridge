@@ -12,6 +12,11 @@ import {
   Paperclip,
   Info,
   History,
+  Building2,
+  MapPin,
+  Hash,
+  XCircle,
+  Sparkles,
 } from "lucide-react";
 import { PortalLayout } from "../components/PortalLayout";
 import { DoctorAvatar } from "../components/DoctorAvatar";
@@ -39,9 +44,11 @@ export function TelemedicinePage() {
   const [notesText, setNotesText] = useState(
     "• Monitor temperature twice daily\n• Share consultation notes with your doctor"
   );
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelFeedback, setCancelFeedback] = useState("");
   const chatEndRef = useRef(null);
 
-  useEffect(() => {
+  function loadAppointments() {
     api
       .getAppointments({ patientCode: user?.patientCode || "" })
       .then((res) => {
@@ -53,6 +60,10 @@ export function TelemedicinePage() {
         setAppointments(mine);
       })
       .catch(() => {});
+  }
+
+  useEffect(() => {
+    loadAppointments();
 
     api
       .getDoctors()
@@ -60,12 +71,37 @@ export function TelemedicinePage() {
       .catch(() => {});
   }, [user?.name, user?.patientCode]);
 
+  async function handleCancelUpcoming(appt) {
+    if (!appt?._id) return;
+    setCancelBusy(true);
+    try {
+      const res = await api.cancelAppointment(appt._id, {
+        patientCode: user?.patientCode || "P00128",
+      });
+      loadAppointments();
+      const refundAmt = res.refundAmount ?? appt.paymentAmount ?? 500;
+      if (res.promotedAppointment) {
+        setCancelFeedback(
+          `Cancelled Appt #${appt.appointmentNumber || 1}. Full refund of ₹${refundAmt} processed. Slot automatically assigned to ${res.promotedAppointment.patientName} (next in queue).`
+        );
+      } else {
+        setCancelFeedback(
+          `Cancelled appointment with ${appt.doctorName}. Full refund of ₹${refundAmt} processed.`
+        );
+      }
+      setTimeout(() => setCancelFeedback(""), 7500);
+    } finally {
+      setCancelBusy(false);
+    }
+  }
+
   const upcoming =
     appointments.find((a) => a.status === "Confirmed") ||
     appointments.find((a) => a.status === "Pending") ||
     null;
 
   const rejectedLatest = appointments.find((a) => a.status === "Rejected") || null;
+  const cancelledLatest = appointments.find((a) => a.status === "Cancelled") || null;
   const pastList = appointments.filter((a) => a.status === "Completed");
 
   const defaultDoctorName = upcoming?.doctorName || pastList[0]?.doctorName || "Dr. Meera Sharma";
@@ -178,6 +214,23 @@ export function TelemedicinePage() {
               <h3 style={{ fontSize: "1.08rem" }}>Upcoming Consultation</h3>
             </div>
 
+            {cancelFeedback && (
+              <div
+                style={{
+                  background: "#ecfdf5",
+                  border: "1px solid #86efac",
+                  color: "#166534",
+                  padding: "0.6rem 0.85rem",
+                  borderRadius: 10,
+                  fontSize: "0.82rem",
+                  fontWeight: 600,
+                  marginBottom: "0.85rem",
+                }}
+              >
+                {cancelFeedback}
+              </div>
+            )}
+
             {!upcoming ? (
               <div style={{ textAlign: "center", padding: "1.1rem 0.5rem", color: "#526a88" }}>
                 <p style={{ fontSize: "0.88rem", marginBottom: "0.85rem" }}>
@@ -229,11 +282,64 @@ export function TelemedicinePage() {
                         <Clock size={14} color="#0b848c" /> {upcoming.timeSlot}
                       </div>
                       <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                        <Video size={14} color="#0b848c" /> {upcoming.mode}
+                        {(upcoming.mode || "").toLowerCase().includes("physical") ||
+                        (upcoming.mode || "").toLowerCase().includes("person") ? (
+                          <Building2 size={14} color="#0b848c" />
+                        ) : (
+                          <Video size={14} color="#0b848c" />
+                        )}{" "}
+                        {upcoming.mode}
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <Hash size={14} color="#0b848c" />
+                        <span>
+                          <strong>Appt #{upcoming.appointmentNumber || 1}</strong> ·{" "}
+                          {upcoming.isWaitlisted || (upcoming.queuePosition || 1) > 1
+                            ? `Queue #${upcoming.queuePosition}`
+                            : "Queue #1 (Slot Assigned)"}
+                        </span>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <MapPin size={14} color="#0b848c" />
+                        <span>{upcoming.clinicAddress || upcoming.clinicName || "Apollo Clinic, Andheri, Mumbai"}</span>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, color: "#075b67", fontWeight: 600 }}>
+                        <Clock size={14} color="#0b848c" />
+                        <span>Reach clinic by: {upcoming.estimatedReachTime || "15 min prior"}</span>
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        <CheckCircle2 size={14} color="#10b981" />
+                        <span>
+                          <strong>Payment:</strong>{" "}
+                          {upcoming.paymentStatus === "Accepted"
+                            ? `Payment Accepted (₹${upcoming.paymentAmount || 500})`
+                            : upcoming.paymentStatus === "Refunded"
+                            ? `Refunded (₹${upcoming.refundAmount || 500})`
+                            : `Paid ₹${upcoming.paymentAmount || 500}`}
+                        </span>
                       </div>
                     </div>
                   </div>
                 </div>
+
+                {upcoming.promotedFromWaitlist && !upcoming.isWaitlisted && (
+                  <div
+                    style={{
+                      background: "#dcfce7",
+                      color: "#166534",
+                      fontSize: "0.78rem",
+                      fontWeight: 700,
+                      padding: "0.45rem 0.7rem",
+                      borderRadius: 8,
+                      marginBottom: "0.65rem",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 6,
+                    }}
+                  >
+                    <Sparkles size={14} /> Promoted from Queue — This slot is now yours!
+                  </div>
+                )}
 
                 {upcoming.status === "Pending" && (
                   <p style={{ fontSize: "0.8rem", color: "#b45309", marginBottom: "0.65rem" }}>
@@ -241,43 +347,79 @@ export function TelemedicinePage() {
                   </p>
                 )}
 
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
-                  <Link to="/patient/find-doctors" className="vb-btn-outline-rect" style={{ justifyContent: "center" }}>
-                    <Calendar size={15} /> Reschedule
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "0.55rem" }}>
+                  <Link to="/patient/find-doctors" className="vb-btn-outline-rect" style={{ justifyContent: "center", fontSize: "0.78rem" }}>
+                    <Calendar size={14} /> Reschedule
                   </Link>
                   <button
                     type="button"
-                    className="vb-btn-primary-rect"
-                    style={{ justifyContent: "center", opacity: upcoming.status === "Pending" ? 0.55 : 1 }}
-                    disabled={upcoming.status === "Pending"}
-                    onClick={() => {
-                      const isChatAppt = (upcoming.mode || "").toLowerCase().includes("chat");
-                      const nextMode = isChatAppt ? "chat" : "video";
-                      setPatientChosenMode(nextMode);
-                      room.changeSessionMode(nextMode);
-                      if (!isChatAppt) {
-                        room.startCall("video");
-                      } else {
-                        setActiveTab("chat");
-                      }
-                    }}
+                    disabled={cancelBusy}
+                    onClick={() => handleCancelUpcoming(upcoming)}
+                    className="vb-btn-outline-rect"
+                    style={{ justifyContent: "center", color: "#dc2626", borderColor: "#fecaca", fontSize: "0.78rem" }}
                   >
-                    {(upcoming.mode || "").toLowerCase().includes("chat") ? (
-                      <>
-                        <MessageSquare size={15} /> Open Chat
-                      </>
-                    ) : (
-                      <>
-                        <Video size={15} /> Join Call
-                      </>
-                    )}
+                    <XCircle size={14} /> {cancelBusy ? "Cancelling..." : "Cancel"}
                   </button>
+                  {(upcoming.mode || "").toLowerCase().includes("physical") ||
+                  (upcoming.mode || "").toLowerCase().includes("person") ? (
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: 5,
+                        background: "#e0f2fe",
+                        color: "#0369a1",
+                        borderRadius: 10,
+                        fontWeight: 700,
+                        fontSize: "0.78rem",
+                        padding: "0.45rem 0.5rem",
+                      }}
+                    >
+                      <Building2 size={14} /> In-Clinic Visit
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="vb-btn-primary-rect"
+                      style={{ justifyContent: "center", opacity: upcoming.status === "Pending" ? 0.55 : 1, fontSize: "0.78rem" }}
+                      disabled={upcoming.status === "Pending"}
+                      onClick={() => {
+                        const isChatAppt = (upcoming.mode || "").toLowerCase().includes("chat");
+                        const nextMode = isChatAppt ? "chat" : "video";
+                        setPatientChosenMode(nextMode);
+                        room.changeSessionMode(nextMode);
+                        if (!isChatAppt) {
+                          room.startCall("video");
+                        } else {
+                          setActiveTab("chat");
+                        }
+                      }}
+                    >
+                      {(upcoming.mode || "").toLowerCase().includes("chat") ? (
+                        <>
+                          <MessageSquare size={14} /> Open Chat
+                        </>
+                      ) : (
+                        <>
+                          <Video size={14} /> Join Call
+                        </>
+                      )}
+                    </button>
+                  )}
                 </div>
               </>
             )}
             {!upcoming && rejectedLatest && (
               <p style={{ fontSize: "0.82rem", color: "#b91c1c", marginTop: "0.65rem", textAlign: "center" }}>
-                Your request with {rejectedLatest.doctorName} was declined. Please book with another doctor.
+                Your request with {rejectedLatest.doctorName} was declined. Full refund of ₹
+                {rejectedLatest.refundAmount || rejectedLatest.paymentAmount || 500} issued.
+              </p>
+            )}
+            {!upcoming && !rejectedLatest && cancelledLatest && (
+              <p style={{ fontSize: "0.82rem", color: "#9a3412", marginTop: "0.65rem", textAlign: "center" }}>
+                Your appointment with {cancelledLatest.doctorName} was cancelled. Full refund of ₹
+                {cancelledLatest.refundAmount || cancelledLatest.paymentAmount || 500} processed.
               </p>
             )}
           </div>

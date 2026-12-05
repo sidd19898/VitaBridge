@@ -4,6 +4,7 @@ import DoctorProfile from "../models/DoctorProfile.js";
 import DoctorClinic from "../models/DoctorClinic.js";
 import PatientRecord from "../models/PatientRecord.js";
 import Doctor from "../models/Doctor.js";
+import { deriveDoctorFees, validateModeFees } from "../utils/doctorFees.js";
 
 export function computePatientCompletion(user, profile) {
   const checks = [
@@ -167,10 +168,20 @@ export async function getFullDoctorProfile({ userId, email }) {
   }));
 
   const primaryClinic = clinics[0];
-  const clinicFee =
-    profile.consultationFees?.find((f) => f.consultationType === "clinic")?.amount ?? 500;
-  const onlineFee =
-    profile.consultationFees?.find((f) => f.consultationType === "online")?.amount ?? 300;
+  const derived = deriveDoctorFees({
+    fee: legacyDoctor?.fee,
+    fees: legacyDoctor?.fees,
+  });
+  const physicalFee =
+    profile.consultationFees?.find((f) => f.consultationType === "physical")?.amount ??
+    profile.consultationFees?.find((f) => f.consultationType === "clinic")?.amount ??
+    derived.physical;
+  const videoFee =
+    profile.consultationFees?.find((f) => f.consultationType === "video")?.amount ??
+    derived.video;
+  const chatFee =
+    profile.consultationFees?.find((f) => f.consultationType === "chat")?.amount ??
+    derived.chat;
   const homeVisitFee =
     profile.consultationFees?.find((f) => f.consultationType === "home_visit")?.amount ?? 1000;
 
@@ -195,8 +206,16 @@ export async function getFullDoctorProfile({ userId, email }) {
     experienceYears: profile.experienceYears,
     certificates: profile.certificates,
     consultationFees: profile.consultationFees,
-    fee: clinicFee,
-    onlineFee,
+    fee: videoFee,
+    physicalFee,
+    videoFee,
+    chatFee,
+    fees: {
+      physical: physicalFee,
+      video: videoFee,
+      chat: chatFee,
+    },
+    onlineFee: videoFee,
     homeVisitFee,
     services: profile.services,
     homeVisitAreas: profile.homeVisitAreas,
@@ -259,15 +278,45 @@ export async function updateFullDoctorProfile({ userId, email }, payload) {
   if (payload.experienceYears !== undefined) {
     profile.experienceYears = Number(payload.experienceYears) || 0;
   }
+  let syncedFees = null;
   if (payload.consultationFees !== undefined) {
     profile.consultationFees = payload.consultationFees;
-  } else if (payload.fee !== undefined || payload.onlineFee !== undefined || payload.homeVisitFee !== undefined) {
+  } else if (
+    payload.physicalFee !== undefined ||
+    payload.videoFee !== undefined ||
+    payload.chatFee !== undefined ||
+    payload.fee !== undefined ||
+    payload.onlineFee !== undefined ||
+    payload.homeVisitFee !== undefined
+  ) {
     const feeMap = new Map((profile.consultationFees || []).map((f) => [f.consultationType, f]));
-    if (payload.fee !== undefined) {
-      feeMap.set("clinic", { consultationType: "clinic", amount: Number(payload.fee) || 0, currency: "INR" });
-    }
-    if (payload.onlineFee !== undefined) {
-      feeMap.set("online", { consultationType: "online", amount: Number(payload.onlineFee) || 0, currency: "INR" });
+    if (
+      payload.physicalFee !== undefined ||
+      payload.videoFee !== undefined ||
+      payload.chatFee !== undefined
+    ) {
+      const currentPhysical = feeMap.get("physical")?.amount ?? feeMap.get("clinic")?.amount ?? 700;
+      const currentVideo = feeMap.get("video")?.amount ?? 500;
+      const currentChat = feeMap.get("chat")?.amount ?? 300;
+
+      syncedFees = validateModeFees({
+        physicalFee: payload.physicalFee ?? currentPhysical,
+        videoFee: payload.videoFee ?? currentVideo,
+        chatFee: payload.chatFee ?? currentChat,
+      });
+
+      feeMap.set("physical", { consultationType: "physical", amount: syncedFees.physical, currency: "INR" });
+      feeMap.set("video", { consultationType: "video", amount: syncedFees.video, currency: "INR" });
+      feeMap.set("chat", { consultationType: "chat", amount: syncedFees.chat, currency: "INR" });
+      feeMap.set("clinic", { consultationType: "clinic", amount: syncedFees.physical, currency: "INR" });
+      feeMap.set("online", { consultationType: "online", amount: syncedFees.video, currency: "INR" });
+    } else {
+      if (payload.fee !== undefined) {
+        feeMap.set("clinic", { consultationType: "clinic", amount: Number(payload.fee) || 0, currency: "INR" });
+      }
+      if (payload.onlineFee !== undefined) {
+        feeMap.set("online", { consultationType: "online", amount: Number(payload.onlineFee) || 0, currency: "INR" });
+      }
     }
     if (payload.homeVisitFee !== undefined) {
       feeMap.set("home_visit", { consultationType: "home_visit", amount: Number(payload.homeVisitFee) || 0, currency: "INR" });
@@ -299,6 +348,14 @@ export async function updateFullDoctorProfile({ userId, email }, payload) {
         languages: profile.languages,
         consultationHours: profile.consultationHours,
         bio: profile.bio,
+        experienceYears: profile.experienceYears ? `${profile.experienceYears} Years` : undefined,
+        qualifications: profile.qualifications?.map((q) => q.degree).filter(Boolean).join(", "),
+        ...(syncedFees
+          ? {
+              fee: syncedFees.video,
+              fees: syncedFees,
+            }
+          : {}),
       },
     }
   );

@@ -1,6 +1,10 @@
 import { Router } from "express";
 import {
   getDoctors,
+  trackClinicDistance,
+  findNearbyDoctorsFromMap,
+  getDoctorReviews,
+  createDoctorReview,
   getDoctorProfile,
   updateDoctorProfile,
   getPatientRecords,
@@ -10,11 +14,14 @@ import {
   updateDoctorEhrEntry,
   deleteDoctorEhrEntry,
   getAppointments,
+  getAppointmentQueueSummary,
   createAppointment,
   updateAppointment,
+  cancelAppointment,
   getPrescriptions,
   createPrescription,
   aiAssistantChat,
+  recommendDoctorsByAi,
   getTeleconsultMessages,
   createTeleconsultMessage,
 } from "../controllers/healthcareController.js";
@@ -22,6 +29,9 @@ import {
 const router = Router();
 
 router.get("/doctors", getDoctors);
+router.post("/doctors/track-distance", trackClinicDistance);
+router.post("/doctors/nearby-search", findNearbyDoctorsFromMap);
+router.route("/doctors/reviews").get(getDoctorReviews).post(createDoctorReview);
 router.route("/doctors/profile").get(getDoctorProfile).patch(updateDoctorProfile);
 router.get("/records", getPatientRecords);
 router.get("/records/:code", getPatientRecordByCode);
@@ -29,10 +39,13 @@ router.patch("/records/:code/profile", updatePatientProfile);
 router.post("/records/:code/ehr", addDoctorEhrEntry);
 router.patch("/records/:code/ehr/:section/:entryId", updateDoctorEhrEntry);
 router.delete("/records/:code/ehr/:section/:entryId", deleteDoctorEhrEntry);
+router.get("/appointments/queue-summary", getAppointmentQueueSummary);
 router.route("/appointments").get(getAppointments).post(createAppointment);
+router.patch("/appointments/:id/cancel", cancelAppointment);
 router.patch("/appointments/:id", updateAppointment);
 router.route("/prescriptions").get(getPrescriptions).post(createPrescription);
 router.post("/ai/chat", aiAssistantChat);
+router.post("/ai/recommend-doctors", recommendDoctorsByAi);
 router.route("/teleconsult/messages").get(getTeleconsultMessages).post(createTeleconsultMessage);
 
 export default router;

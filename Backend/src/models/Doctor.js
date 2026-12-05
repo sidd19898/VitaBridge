@@ -10,6 +10,11 @@ const doctorSchema = new mongoose.Schema(
     clinic: { type: String, required: true },
     city: { type: String, default: "Mumbai, Maharashtra" },
     fee: { type: Number, required: true },
+    fees: {
+      physical: { type: Number, default: 700 },
+      video: { type: Number, default: 500 },
+      chat: { type: Number, default: 300 },
+    },
     languages: [{ type: String }],
     availability: { type: String, default: "Today" },
     facilityType: { type: String, enum: ["Clinic", "Hospital"], default: "Clinic" },
@@ -18,6 +23,11 @@ const doctorSchema = new mongoose.Schema(
       x: { type: Number, default: 50 },
       y: { type: Number, default: 50 },
     },
+    coordinates: {
+      lat: { type: Number, default: 19.1364 },
+      lng: { type: Number, default: 72.8362 },
+    },
+    fullAddress: { type: String, default: "" },
     avatarId: { type: String, default: "meera" },
     email: { type: String, default: "meera.sharma@vitabridge.in" },
     phone: { type: String, default: "+91 98201 11223" },

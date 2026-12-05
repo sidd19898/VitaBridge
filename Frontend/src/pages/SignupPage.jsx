@@ -59,8 +59,9 @@ export function SignupPage() {
   const [experienceYears, setExperienceYears] = useState("5");
   const [clinicName, setClinicName] = useState("");
   const [clinicCity, setClinicCity] = useState("");
-  const [clinicFee, setClinicFee] = useState("500");
-  const [onlineFee, setOnlineFee] = useState("300");
+  const [physicalFee, setPhysicalFee] = useState("700");
+  const [videoFee, setVideoFee] = useState("500");
+  const [chatFee, setChatFee] = useState("300");
   const [homeVisit, setHomeVisit] = useState(false);
   const [homeVisitFee, setHomeVisitFee] = useState("1000");
 
@@ -77,6 +78,15 @@ export function SignupPage() {
     if (!agreed) {
       setError("Please agree to the Terms & Conditions and Privacy Policy.");
       return;
+    }
+    if (role === "doctor") {
+      const pFee = Number(physicalFee);
+      const vFee = Number(videoFee);
+      const cFee = Number(chatFee);
+      if (!(pFee > vFee && vFee > cFee && cFee > 0)) {
+        setError("Fee hierarchy required: Physical Consultation fee must be greater than Video Call fee, and Video Call fee must be greater than Chat fee (Physical > Video > Chat).");
+        return;
+      }
     }
 
     setLoading(true);
@@ -121,9 +131,13 @@ export function SignupPage() {
               experienceYears: Number(experienceYears) || 0,
               clinicName,
               clinicAddress: { city: clinicCity, country: "India" },
+              physicalFee: Number(physicalFee) || 700,
+              videoFee: Number(videoFee) || 500,
+              chatFee: Number(chatFee) || 300,
               consultationFees: [
-                { consultationType: "clinic", amount: Number(clinicFee) || 500, currency: "INR" },
-                { consultationType: "online", amount: Number(onlineFee) || 300, currency: "INR" },
+                { consultationType: "physical", amount: Number(physicalFee) || 700, currency: "INR" },
+                { consultationType: "video", amount: Number(videoFee) || 500, currency: "INR" },
+                { consultationType: "chat", amount: Number(chatFee) || 300, currency: "INR" },
                 ...(homeVisit
                   ? [{ consultationType: "home_visit", amount: Number(homeVisitFee) || 1000, currency: "INR" }]
                   : []),
@@ -426,23 +440,46 @@ export function SignupPage() {
                   />
                 </div>
 
-                <div className="vb-input-group">
-                  <IndianRupee size={16} color="#4e6785" />
+              </div>
+
+              <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "#075b67", marginBottom: "0.4rem" }}>
+                Consultation Fees (Required: Physical &gt; Video &gt; Chat)
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "0.6rem", marginBottom: "0.75rem" }}>
+                <div className="vb-input-group" style={{ marginBottom: 0 }}>
+                  <IndianRupee size={15} color="#4e6785" />
                   <input
                     type="number"
-                    placeholder="Clinic Fee (₹)"
-                    value={clinicFee}
-                    onChange={(e) => setClinicFee(e.target.value)}
+                    min="1"
+                    placeholder="Physical (High)"
+                    title="Physical Consultation Fee (Highest)"
+                    value={physicalFee}
+                    onChange={(e) => setPhysicalFee(e.target.value)}
+                    required
                   />
                 </div>
-
-                <div className="vb-input-group">
-                  <IndianRupee size={16} color="#4e6785" />
+                <div className="vb-input-group" style={{ marginBottom: 0 }}>
+                  <IndianRupee size={15} color="#4e6785" />
                   <input
                     type="number"
-                    placeholder="Online Fee (₹)"
-                    value={onlineFee}
-                    onChange={(e) => setOnlineFee(e.target.value)}
+                    min="1"
+                    placeholder="Video (Mid)"
+                    title="Video Call Fee (Mid)"
+                    value={videoFee}
+                    onChange={(e) => setVideoFee(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="vb-input-group" style={{ marginBottom: 0 }}>
+                  <IndianRupee size={15} color="#4e6785" />
+                  <input
+                    type="number"
+                    min="1"
+                    placeholder="Chat (Low)"
+                    title="Chat Session Fee (Lowest)"
+                    value={chatFee}
+                    onChange={(e) => setChatFee(e.target.value)}
+                    required
                   />
                 </div>
               </div>

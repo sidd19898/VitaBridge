@@ -9,6 +9,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { PortalLayout } from "../components/PortalLayout";
+import { PatientAppointmentsQueueCard } from "../components/PatientAppointmentsQueueCard";
 import { UnifiedEhrTimeline } from "../components/UnifiedEhrTimeline";
 import { PrescriptionPdfModal } from "../components/PrescriptionPdfModal";
 import { api } from "../services/api";
@@ -64,6 +65,12 @@ export function PatientDashboardPage() {
           <p className="vb-page-subtitle">Your health, our priority.</p>
         </div>
       </div>
+
+      {/* Patient Appointments & Queue Status */}
+      <PatientAppointmentsQueueCard
+        patientCode={patientCode}
+        patientName={user?.name || ""}
+      />
 
       {/* Top Two-Column Grid: EHR + Telemedicine */}
       <div className="vb-dash-top-grid">

@@ -36,6 +36,9 @@ const DEFAULT_DOCTOR_PROFILE = {
   clinic: "Apollo Clinic, Andheri",
   city: "Mumbai, Maharashtra",
   fee: 500,
+  physicalFee: 700,
+  videoFee: 500,
+  chatFee: 300,
   availability: "Today",
   consultationHours: "Mon–Sat · 9:30 AM – 6:30 PM",
   languages: ["English", "Hindi", "Marathi"],
@@ -69,11 +72,15 @@ export function DoctorProfilePage({ defaultTab = "personal" }) {
 
   const [personalForm, setPersonalForm] = useState(DEFAULT_DOCTOR_PROFILE);
   const [practiceForm, setPracticeForm] = useState({
-    fee: DEFAULT_DOCTOR_PROFILE.fee,
+    physicalFee: DEFAULT_DOCTOR_PROFILE.physicalFee,
+    videoFee: DEFAULT_DOCTOR_PROFILE.videoFee,
+    chatFee: DEFAULT_DOCTOR_PROFILE.chatFee,
     availability: DEFAULT_DOCTOR_PROFILE.availability,
     consultationHours: DEFAULT_DOCTOR_PROFILE.consultationHours,
     languagesText: DEFAULT_DOCTOR_PROFILE.languages.join(", "),
   });
+  const [feeError, setFeeError] = useState("");
+  const [doctorReviews, setDoctorReviews] = useState([]);
   const [credentialsForm, setCredentialsForm] = useState({
     qualifications: DEFAULT_DOCTOR_PROFILE.qualifications,
     experienceYears: DEFAULT_DOCTOR_PROFILE.experienceYears,
@@ -125,7 +132,9 @@ export function DoctorProfilePage({ defaultTab = "personal" }) {
           updateUser({ profilePhoto: raw.profilePhoto });
         }
         setPracticeForm({
-          fee: merged.fee ?? 500,
+          physicalFee: merged.physicalFee ?? merged.fees?.physical ?? 700,
+          videoFee: merged.videoFee ?? merged.fees?.video ?? merged.fee ?? 500,
+          chatFee: merged.chatFee ?? merged.fees?.chat ?? 300,
           availability: merged.availability || "Today",
           consultationHours: merged.consultationHours || "Mon–Sat · 9:30 AM – 6:30 PM",
           languagesText: (merged.languages || ["English", "Hindi"]).join(", "),
@@ -140,6 +149,14 @@ export function DoctorProfilePage({ defaultTab = "personal" }) {
       })
       .catch(() => {});
   }, [user?.email]);
+
+  useEffect(() => {
+    if (!profile.name) return;
+    api
+      .getDoctorReviews(profile.name)
+      .then((res) => setDoctorReviews(res.data?.reviews || []))
+      .catch(() => {});
+  }, [profile.name]);
 
   function showSuccess(msg) {
     setToast(msg);
@@ -185,21 +202,37 @@ export function DoctorProfilePage({ defaultTab = "personal" }) {
 
   async function savePracticeInfo(e) {
     e.preventDefault();
+    setFeeError("");
+    const pFee = Number(practiceForm.physicalFee);
+    const vFee = Number(practiceForm.videoFee);
+    const cFee = Number(practiceForm.chatFee);
+    if (!(pFee > vFee && vFee > cFee && cFee > 0)) {
+      setFeeError("Physical fee must be greater than Video fee, and Video fee must be greater than Chat fee (Physical > Video > Chat).");
+      return;
+    }
+
     const languages = practiceForm.languagesText
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean);
     const payload = {
       email: profile.email,
-      fee: Number(practiceForm.fee) || 500,
+      physicalFee: pFee,
+      videoFee: vFee,
+      chatFee: cFee,
+      fee: vFee,
       availability: practiceForm.availability,
       consultationHours: practiceForm.consultationHours,
       languages,
     };
-    const res = await api.updateDoctorProfile(payload).catch(() => ({ data: payload }));
-    setProfile((prev) => normalizeDoctorResponse(res.data, prev));
-    setEditingPractice(false);
-    showSuccess("Consultation details updated!");
+    try {
+      const res = await api.updateDoctorProfile(payload);
+      setProfile((prev) => normalizeDoctorResponse(res.data, prev));
+      setEditingPractice(false);
+      showSuccess("Consultation fees & schedule updated!");
+    } catch (err) {
+      setFeeError(err.message || "Could not update consultation fees.");
+    }
   }
 
   async function saveCredentialsInfo(e) {
@@ -678,13 +711,46 @@ export function DoctorProfilePage({ defaultTab = "personal" }) {
 
                   {editingPractice ? (
                     <form onSubmit={savePracticeInfo} style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
-                      <input
-                        type="number"
-                        placeholder="Consultation Fee (₹)"
-                        value={practiceForm.fee}
-                        onChange={(e) => setPracticeForm({ ...practiceForm, fee: e.target.value })}
-                        style={{ padding: "0.5rem 0.7rem", borderRadius: 8, border: "1px solid #cbdbe8" }}
-                      />
+                      {feeError && (
+                        <div style={{ background: "#fef2f2", border: "1px solid #fecaca", color: "#b91c1c", padding: "0.45rem 0.65rem", borderRadius: 8, fontSize: "0.78rem" }}>
+                          {feeError}
+                        </div>
+                      )}
+                      <div style={{ fontSize: "0.76rem", fontWeight: 700, color: "#075b67" }}>
+                        Mode Fees (Physical &gt; Video &gt; Chat)
+                      </div>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "0.45rem" }}>
+                        <div>
+                          <label style={{ fontSize: "0.72rem", fontWeight: 600, color: "#526a88" }}>Physical (₹)</label>
+                          <input
+                            type="number"
+                            min="1"
+                            value={practiceForm.physicalFee}
+                            onChange={(e) => setPracticeForm({ ...practiceForm, physicalFee: e.target.value })}
+                            style={{ width: "100%", padding: "0.45rem 0.6rem", borderRadius: 8, border: "1px solid #cbdbe8", marginTop: 2 }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: "0.72rem", fontWeight: 600, color: "#526a88" }}>Video (₹)</label>
+                          <input
+                            type="number"
+                            min="1"
+                            value={practiceForm.videoFee}
+                            onChange={(e) => setPracticeForm({ ...practiceForm, videoFee: e.target.value })}
+                            style={{ width: "100%", padding: "0.45rem 0.6rem", borderRadius: 8, border: "1px solid #cbdbe8", marginTop: 2 }}
+                          />
+                        </div>
+                        <div>
+                          <label style={{ fontSize: "0.72rem", fontWeight: 600, color: "#526a88" }}>Chat (₹)</label>
+                          <input
+                            type="number"
+                            min="1"
+                            value={practiceForm.chatFee}
+                            onChange={(e) => setPracticeForm({ ...practiceForm, chatFee: e.target.value })}
+                            style={{ width: "100%", padding: "0.45rem 0.6rem", borderRadius: 8, border: "1px solid #cbdbe8", marginTop: 2 }}
+                          />
+                        </div>
+                      </div>
                       <input
                         type="text"
                         placeholder="Consultation Hours"
@@ -699,15 +765,26 @@ export function DoctorProfilePage({ defaultTab = "personal" }) {
                         onChange={(e) => setPracticeForm({ ...practiceForm, languagesText: e.target.value })}
                         style={{ padding: "0.5rem 0.7rem", borderRadius: 8, border: "1px solid #cbdbe8" }}
                       />
-                      <button type="submit" className="vb-btn-primary-rect">Save Schedule</button>
+                      <button type="submit" className="vb-btn-primary-rect">Save Fees &amp; Schedule</button>
                     </form>
                   ) : (
                     <div style={{ display: "flex", flexDirection: "column", gap: "0.82rem", fontSize: "0.91rem", color: "#274166" }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.7rem" }}>
-                        <IndianRupee size={17} color="#2b557d" />
-                        <span>
-                          <strong>Fee:</strong> ₹{profile.fee} per consultation
-                        </span>
+                      <div style={{ display: "flex", alignItems: "flex-start", gap: "0.7rem" }}>
+                        <IndianRupee size={17} color="#2b557d" style={{ marginTop: 3 }} />
+                        <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+                          <strong>Consultation Fees:</strong>
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", fontSize: "0.8rem" }}>
+                            <span style={{ background: "#e0f2fe", color: "#0369a1", padding: "0.18rem 0.55rem", borderRadius: 9999, fontWeight: 700 }}>
+                              Physical: ₹{profile.physicalFee ?? profile.fees?.physical ?? 700}
+                            </span>
+                            <span style={{ background: "#e5f6f4", color: "#07635e", padding: "0.18rem 0.55rem", borderRadius: 9999, fontWeight: 700 }}>
+                              Video: ₹{profile.videoFee ?? profile.fees?.video ?? profile.fee ?? 500}
+                            </span>
+                            <span style={{ background: "#eef4f8", color: "#0C2454", padding: "0.18rem 0.55rem", borderRadius: 9999, fontWeight: 700 }}>
+                              Chat: ₹{profile.chatFee ?? profile.fees?.chat ?? 300}
+                            </span>
+                          </div>
+                        </div>
                       </div>
                       <div style={{ display: "flex", alignItems: "center", gap: "0.7rem" }}>
                         <Clock size={17} color="#2b557d" />
@@ -792,6 +869,59 @@ export function DoctorProfilePage({ defaultTab = "personal" }) {
                     </button>
                   </div>
                 </div>
+              </div>
+
+              {/* Uploaded Patient Reviews & Ratings */}
+              <div className="vb-card" style={{ padding: "1.2rem 1.35rem" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.85rem", flexWrap: "wrap", gap: "0.5rem" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.55rem" }}>
+                    <Star size={20} fill="#f59e0b" color="#f59e0b" />
+                    <h3 style={{ fontSize: "1.08rem" }}>Patient Reviews &amp; Ratings</h3>
+                  </div>
+                  <span style={{ background: "#fef3c7", color: "#92400e", padding: "0.24rem 0.7rem", borderRadius: 9999, fontWeight: 700, fontSize: "0.8rem" }}>
+                    {doctorReviews.length > 0
+                      ? `${(doctorReviews.reduce((s, r) => s + Number(r.rating || 5), 0) / doctorReviews.length).toFixed(1)}★ · ${doctorReviews.length} review${doctorReviews.length === 1 ? "" : "s"}`
+                      : `${profile.rating}★ (${profile.reviewsLabel})`}
+                  </span>
+                </div>
+
+                {doctorReviews.length === 0 ? (
+                  <p style={{ fontSize: "0.86rem", color: "#526a88" }}>
+                    No patient reviews uploaded yet. Reviews submitted by patients will appear here automatically.
+                  </p>
+                ) : (
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "0.75rem" }}>
+                    {doctorReviews.map((rev) => (
+                      <div
+                        key={rev._id}
+                        style={{
+                          background: "#f8fcff",
+                          border: "1px solid #e1edf5",
+                          borderRadius: 12,
+                          padding: "0.85rem",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
+                          <strong style={{ fontSize: "0.88rem", color: "#0C2454" }}>{rev.patientName}</strong>
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontSize: "0.8rem", fontWeight: 700, color: "#b45309" }}>
+                            <Star size={13} fill="#f59e0b" color="#f59e0b" /> {rev.rating}.0
+                          </span>
+                        </div>
+                        {rev.title && (
+                          <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "#075b67", marginBottom: 2 }}>
+                            {rev.title}
+                          </div>
+                        )}
+                        <p style={{ fontSize: "0.81rem", color: "#4a6482", lineHeight: 1.45 }}>
+                          {rev.comment}
+                        </p>
+                        <div style={{ fontSize: "0.72rem", color: "#64748b", marginTop: 6 }}>
+                          {rev.consultationMode} · {new Date(rev.createdAt).toLocaleDateString()}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           )}

@@ -9,6 +9,7 @@ import PatientRecord from "../models/PatientRecord.js";
 import Doctor from "../models/Doctor.js";
 import { generateToken } from "../utils/generateToken.js";
 import { computePatientCompletion } from "./profileService.js";
+import { validateModeFees } from "../utils/doctorFees.js";
 
 /**
  * Run a callback inside a MongoDB transaction when supported (replica set),
@@ -65,6 +66,9 @@ export async function registerUserWithProfile(payload) {
     experienceYears = 0,
     certificates = [],
     consultationFees = [],
+    physicalFee,
+    videoFee,
+    chatFee,
     services = {},
     clinicName = "",
     clinicAddress = {},
@@ -100,6 +104,27 @@ export async function registerUserWithProfile(payload) {
     const err = new Error("Medical registration number is required for doctor registration.");
     err.statusCode = 400;
     throw err;
+  }
+
+  let validatedDoctorFees = null;
+  if (role === "doctor") {
+    const rawPhysical =
+      physicalFee ??
+      consultationFees.find((f) => f.consultationType === "physical" || f.consultationType === "clinic")?.amount ??
+      700;
+    const rawVideo =
+      videoFee ??
+      consultationFees.find((f) => f.consultationType === "video" || f.consultationType === "online")?.amount ??
+      500;
+    const rawChat =
+      chatFee ??
+      consultationFees.find((f) => f.consultationType === "chat")?.amount ??
+      300;
+    validatedDoctorFees = validateModeFees({
+      physicalFee: rawPhysical,
+      videoFee: rawVideo,
+      chatFee: rawChat,
+    });
   }
 
   const hashedPassword = await bcrypt.hash(password, 10);
@@ -208,10 +233,16 @@ export async function registerUserWithProfile(payload) {
           ? [{ degree: String(qualifications).trim() }]
           : [];
 
-      const normalizedFees =
-        Array.isArray(consultationFees) && consultationFees.length
-          ? consultationFees
-          : [{ consultationType: "clinic", amount: 500, currency: "INR" }];
+      const validatedFees = validatedDoctorFees;
+
+      const normalizedFees = [
+        { consultationType: "physical", amount: validatedFees.physical, currency: "INR" },
+        { consultationType: "video", amount: validatedFees.video, currency: "INR" },
+        { consultationType: "chat", amount: validatedFees.chat, currency: "INR" },
+        { consultationType: "clinic", amount: validatedFees.physical, currency: "INR" },
+        { consultationType: "online", amount: validatedFees.video, currency: "INR" },
+        ...consultationFees.filter((f) => f.consultationType === "home_visit"),
+      ];
 
       const [createdDoc] = await DoctorProfile.create(
         [
@@ -272,7 +303,6 @@ export async function registerUserWithProfile(payload) {
       }
 
       // Sync searchable Doctor catalog entry
-      const primaryFee = normalizedFees.find((f) => f.consultationType === "clinic")?.amount ?? 500;
       await Doctor.create(
         [
           {
@@ -283,7 +313,12 @@ export async function registerUserWithProfile(payload) {
             distanceKm: 2.5,
             clinic: clinicName?.trim() || "VitaBridge Partner Clinic",
             city: clinicAddress?.city || "Mumbai, Maharashtra",
-            fee: primaryFee,
+            fee: validatedFees.video,
+            fees: {
+              physical: validatedFees.physical,
+              video: validatedFees.video,
+              chat: validatedFees.chat,
+            },
             languages: ["English", "Hindi"],
             availability: "Today",
             facilityType: "Clinic",
@@ -291,6 +326,7 @@ export async function registerUserWithProfile(payload) {
             email: user.email,
             phone: user.phone,
             licenseNumber: registrationNumber.trim(),
+            experienceYears: experienceYears ? `${experienceYears} Years` : "5 Years",
             qualifications: normalizedQuals.map((q) => q.degree).filter(Boolean).join(", "),
           },
         ],
