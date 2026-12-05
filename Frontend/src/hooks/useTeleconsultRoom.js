@@ -274,7 +274,13 @@ export function useTeleconsultRoom({
   useEffect(() => {
     if (!roomId) return;
 
-    const socket = io({
+    const socketUrl =
+      import.meta.env.VITE_SOCKET_URL ||
+      (import.meta.env.VITE_API_URL && import.meta.env.VITE_API_URL.startsWith("http")
+        ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "")
+        : undefined);
+
+    const socket = io(socketUrl, {
       transports: ["polling", "websocket"],
     });
     socketRef.current = socket;
