@@ -12,6 +12,6 @@ export async function connectDB() {
   }
 
   const conn = await mongoose.connect(mongoUri);
-  console.log(`MongoDB connected: ${conn.connection.host}`);
+  console.log(`MongoDB connected: ${conn.connection.host} (db: ${conn.connection.name})`);
   return conn;
 }

@@ -1,371 +1,913 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  Mic,
-  MicOff,
   Video,
-  VideoOff,
-  PhoneOff,
-  Maximize2,
-  Send,
+  MessageSquare,
+  Search,
+  CheckCircle2,
+  XCircle,
   FilePlus2,
   ClipboardList,
+  Plus,
+  X,
 } from "lucide-react";
 import { PortalLayout } from "../components/PortalLayout";
-import { DoctorAvatar } from "../components/DoctorAvatar";
+import { AppointmentRequestsCard } from "../components/AppointmentRequestsCard";
+import { EhrEntryModal } from "../components/EhrEntryModal";
+import { DoubleConfirmModal } from "../components/DoubleConfirmModal";
+import { UnifiedEhrTimeline } from "../components/UnifiedEhrTimeline";
 import { api } from "../services/api";
+import { useAuth } from "../context/AuthContext";
+import { getActiveDoctorName, isOwnEhrEntry } from "../utils/doctorUtils";
+import { getConsultationDraft, updateConsultationDraft } from "../utils/consultationDraft";
+
+const PAGE_SIZE = 7;
+
+function parseSortTimestamp(dateLabel = "") {
+  const cleaned = String(dateLabel).replace(/^Today,\s*/i, "").trim();
+  const parsed = new Date(cleaned);
+  return Number.isNaN(parsed.getTime()) ? 0 : parsed.getTime();
+}
+
+function TypeDonut({ videoPct, chatPct }) {
+  const radius = 20;
+  const circumference = 2 * Math.PI * radius;
+  const videoDash = (videoPct / 100) * circumference;
+  return (
+    <svg width="56" height="56" viewBox="0 0 56 56" aria-label="Consultation type split">
+      <circle
+        cx="28"
+        cy="28"
+        r={radius}
+        fill="none"
+        stroke="#e08b3c"
+        strokeWidth="9"
+      />
+      <circle
+        cx="28"
+        cy="28"
+        r={radius}
+        fill="none"
+        stroke="#1d6fb8"
+        strokeWidth="9"
+        strokeDasharray={`${videoDash} ${circumference}`}
+        transform="rotate(-90 28 28)"
+      />
+    </svg>
+  );
+}
 
 export function DoctorConsultationsPage() {
   const navigate = useNavigate();
-  const [record, setRecord] = useState(null);
-  const [ehrTab, setEhrTab] = useState("history");
-  const [chatTab, setChatTab] = useState("chat");
-  const [muted, setMuted] = useState(false);
-  const [camOff, setCamOff] = useState(false);
-  const [chatText, setChatText] = useState("");
-  const [notes, setNotes] = useState("Patient reports recurring headaches over 7 days. Checking blood pressure and recent lab panel.");
-  const [messages, setMessages] = useState([
-    { sender: "patient", text: "I have been feeling recurring headaches for the past week.", time: "10:24 AM" },
-    { sender: "doctor", text: "Understood. Let me check your reports.", time: "10:25 AM" },
-  ]);
+  const { user } = useAuth();
+  const currentDoctorName = getActiveDoctorName(user);
+
+  const [patients, setPatients] = useState([]);
+  const [appointments, setAppointments] = useState([]);
+  const [activeFilterTab, setActiveFilterTab] = useState("all"); // "all" | "upcoming" | "completed" | "pending"
+  const [typeFilter, setTypeFilter] = useState("all"); // "all" | "video" | "chat"
+  const [dateFilter, setDateFilter] = useState("all"); // "all" | "today" | "past"
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+
+  // Selected patient for EHR detail modal & clinical CRUD
+  const [ehrModalRecord, setEhrModalRecord] = useState(null);
+  const [visitTitle, setVisitTitle] = useState("");
+  const [visitSummary, setVisitSummary] = useState("");
+  const [ehrSavedMsg, setEhrSavedMsg] = useState("");
+  const [ehrErrorMsg, setEhrErrorMsg] = useState("");
+  const [modalState, setModalState] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [decisionTarget, setDecisionTarget] = useState(null);
+  const [ehrBusy, setEhrBusy] = useState(false);
+
+  async function loadDashboardData(focusPatientCode = "") {
+    try {
+      const [recRes, apptRes] = await Promise.all([
+        api.getRecords("", currentDoctorName),
+        api.getAppointments({ doctorName: currentDoctorName }),
+      ]);
+      const recList = recRes.data || [];
+      const apptList = apptRes.data || [];
+      setPatients(recList);
+      setAppointments(apptList);
+
+      if (ehrModalRecord?.patientCode || focusPatientCode) {
+        const targetCode = focusPatientCode || ehrModalRecord?.patientCode;
+        const found = recList.find((p) => p.patientCode === targetCode);
+        if (found) setEhrModalRecord(found);
+      }
+    } catch {
+      setPatients([]);
+      setAppointments([]);
+    }
+  }
 
   useEffect(() => {
-    api.getRecordByCode("P00128").then((res) => setRecord(res.data)).catch(() => {});
-  }, []);
+    loadDashboardData();
+  }, [currentDoctorName]);
 
-  function handleSend(e) {
+  useEffect(() => {
+    if (!ehrModalRecord?.patientCode) return;
+    const draft = getConsultationDraft(ehrModalRecord.patientCode);
+    setVisitTitle(draft.diagnosis || "");
+    setVisitSummary(draft.clinicalNotes || "");
+  }, [ehrModalRecord?.patientCode]);
+
+  // Combine live Appointments + authorized patient medicalHistory entries owned by this doctor
+  const consultationRows = useMemo(() => {
+    const patientMap = new Map(patients.map((p) => [p.patientCode, p]));
+    const seenKeys = new Set();
+
+    const rows = appointments.map((a) => {
+      const code = a.patientCode || "P00128";
+      const rec = patientMap.get(code);
+      const isChat = (a.mode || "").toLowerCase().includes("chat");
+      const statusNorm =
+        a.status === "Confirmed"
+          ? "Upcoming"
+          : a.status === "Pending"
+          ? "Pending"
+          : a.status === "Rejected"
+          ? "Declined"
+          : a.status || "Completed";
+
+      const key = `${code}_${String(a.dateLabel || "").replace(/^Today,\s*/i, "")}`.toLowerCase();
+      seenKeys.add(key);
+
+      const latestVisit = (rec?.medicalHistory || []).find((h) =>
+        isOwnEhrEntry(h, currentDoctorName)
+      );
+
+      return {
+        id: a._id,
+        source: "appointment",
+        rawAppointment: a,
+        patientCode: code,
+        patientName: a.patientName || rec?.name || "Patient",
+        patientRecord: rec || null,
+        dateTimeLabel: `${a.dateLabel || "Today"}, ${a.timeSlot || ""}`.replace(/,\s*$/, ""),
+        sortTs:
+          statusNorm === "Pending" || statusNorm === "Upcoming"
+            ? Date.now() + 10000000
+            : parseSortTimestamp(a.dateLabel),
+        type: isChat ? "chat" : "video",
+        typeLabel: isChat ? "Chat" : "Video Call",
+        reason: latestVisit?.title || a.doctorSpecialty || "General Checkup",
+        status: statusNorm,
+      };
+    });
+
+    for (const p of patients) {
+      for (const h of p.medicalHistory || []) {
+        if (!isOwnEhrEntry(h, currentDoctorName)) continue;
+        const key = `${p.patientCode}_${h.date || ""}`.toLowerCase();
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+
+        const isFollowUp = (h.title || "").toLowerCase().includes("follow") || (h.title || "").toLowerCase().includes("review");
+        rows.push({
+          id: `${p.patientCode}_${h._id || h.title}`,
+          source: "ehr",
+          patientCode: p.patientCode,
+          patientName: p.name,
+          patientRecord: p,
+          dateTimeLabel: `${h.date || "Recent"}, 10:30 AM`,
+          sortTs: parseSortTimestamp(h.date),
+          type: isFollowUp ? "chat" : "video",
+          typeLabel: isFollowUp ? "Chat" : "Video Call",
+          reason: h.title || "Clinical Consultation",
+          status: "Completed",
+        });
+      }
+    }
+
+    return rows.sort((a, b) => b.sortTs - a.sortTs);
+  }, [appointments, patients, currentDoctorName]);
+
+  // Live KPI metrics
+  const upcomingRows = consultationRows.filter((r) => r.status === "Upcoming");
+  const pendingRows = consultationRows.filter((r) => r.status === "Pending");
+  const completedRows = consultationRows.filter((r) => r.status === "Completed");
+  const nextSession = upcomingRows[0] || pendingRows[0] || null;
+
+  const videoCount = consultationRows.filter((r) => r.type === "video").length;
+  const chatCount = consultationRows.filter((r) => r.type === "chat").length;
+  const splitDenom = videoCount + chatCount;
+  const videoPct = splitDenom ? Math.round((videoCount / splitDenom) * 100) : 65;
+  const chatPct = splitDenom ? 100 - videoPct : 35;
+
+  // Apply tabs + filters + search
+  const filteredRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return consultationRows.filter((row) => {
+      if (activeFilterTab === "upcoming" && row.status !== "Upcoming" && row.status !== "Pending") {
+        return false;
+      }
+      if (activeFilterTab === "completed" && row.status !== "Completed") {
+        return false;
+      }
+      if (activeFilterTab === "pending" && row.status !== "Pending") {
+        return false;
+      }
+      if (typeFilter !== "all" && row.type !== typeFilter) {
+        return false;
+      }
+      if (dateFilter === "upcoming" && row.status === "Completed") {
+        return false;
+      }
+      if (dateFilter === "past" && row.status !== "Completed") {
+        return false;
+      }
+      if (q) {
+        const hay = `${row.patientName} ${row.patientCode} ${row.reason} ${row.typeLabel}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [consultationRows, activeFilterTab, typeFilter, dateFilter, search]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pageStart = (safePage - 1) * PAGE_SIZE;
+  const pagedRows = filteredRows.slice(pageStart, pageStart + PAGE_SIZE);
+
+  useEffect(() => {
+    setPage(1);
+  }, [activeFilterTab, typeFilter, dateFilter, search]);
+
+  function flashSaved(msg) {
+    setEhrErrorMsg("");
+    setEhrSavedMsg(msg);
+    setTimeout(() => setEhrSavedMsg(""), 3500);
+  }
+
+  async function handleAddEhrNote(e) {
     e.preventDefault();
-    if (!chatText.trim()) return;
-    setMessages((prev) => [
-      ...prev,
-      { sender: "doctor", text: chatText.trim(), time: "10:27 AM" },
-    ]);
-    setChatText("");
+    if (!ehrModalRecord?.patientCode || !visitTitle.trim()) return;
+    try {
+      const res = await api.addDoctorEhrEntry(ehrModalRecord.patientCode, {
+        title: visitTitle,
+        summary: visitSummary,
+        doctorName: currentDoctorName,
+      });
+      setEhrModalRecord(res.data);
+      setPatients((prev) => prev.map((p) => (p.patientCode === res.data.patientCode ? res.data : p)));
+      setVisitTitle("");
+      setVisitSummary("");
+      flashSaved(`Added consultation to ${res.data.name}'s EHR!`);
+    } catch (err) {
+      setEhrErrorMsg(err.message || "Could not update EHR.");
+    }
+  }
+
+  async function handleModalSave(payload) {
+    if (!ehrModalRecord?.patientCode || !modalState) return;
+    setEhrBusy(true);
+    try {
+      let res;
+      if (modalState.mode === "edit") {
+        res = await api.updateDoctorEhrEntry(
+          ehrModalRecord.patientCode,
+          modalState.section,
+          modalState.entry._id,
+          { ...payload, doctorName: currentDoctorName }
+        );
+      } else {
+        const body = { doctorName: currentDoctorName };
+        if (modalState.section === "medicalHistory") {
+          body.title = payload.title;
+          body.summary = payload.summary;
+        } else if (modalState.section === "prescriptions") {
+          body.prescription = payload;
+        } else if (modalState.section === "allergies") {
+          body.allergy = payload;
+        }
+        res = await api.addDoctorEhrEntry(ehrModalRecord.patientCode, body);
+      }
+      setEhrModalRecord(res.data);
+      setPatients((prev) => prev.map((p) => (p.patientCode === res.data.patientCode ? res.data : p)));
+      setModalState(null);
+      flashSaved(modalState.mode === "edit" ? "EHR entry updated." : "EHR entry added.");
+    } catch (err) {
+      setEhrErrorMsg(err.message || "Operation not permitted.");
+    } finally {
+      setEhrBusy(false);
+    }
+  }
+
+  async function handleConfirmDelete() {
+    if (!ehrModalRecord?.patientCode || !deleteTarget) return;
+    setEhrBusy(true);
+    try {
+      const res = await api.deleteDoctorEhrEntry(
+        ehrModalRecord.patientCode,
+        deleteTarget.section,
+        deleteTarget.entry._id,
+        currentDoctorName
+      );
+      setEhrModalRecord(res.data);
+      setPatients((prev) => prev.map((p) => (p.patientCode === res.data.patientCode ? res.data : p)));
+      setDeleteTarget(null);
+      flashSaved("Your EHR entry was deleted.");
+    } catch (err) {
+      setEhrErrorMsg(err.message || "Delete not permitted.");
+      setDeleteTarget(null);
+    } finally {
+      setEhrBusy(false);
+    }
+  }
+
+  function promptAppointmentDecision(appt, status) {
+    const isAccept = status === "Confirmed";
+    setDecisionTarget({
+      appt,
+      status,
+      tone: isAccept ? "primary" : "danger",
+      title: isAccept ? "Accept Appointment Request?" : "Reject Appointment Request?",
+      message: isAccept
+        ? `Confirm accepting request from ${appt.patientName} (${appt.patientCode || "P00128"}) for ${appt.dateLabel} · ${appt.timeSlot}?`
+        : `Confirm rejecting request from ${appt.patientName} (${appt.patientCode || "P00128"})?`,
+      finalMessage: isAccept
+        ? `Final confirmation: Accepting unlocks read access to ${appt.patientName}'s previous EHR and permission to manage your EHR entries.`
+        : `Final confirmation: Declining notifies ${appt.patientName} and keeps their EHR inaccessible to you.`,
+      stepOneLabel: isAccept ? "Accept" : "Reject",
+      finalLabel: isAccept ? "Yes, Accept & Unlock EHR" : "Yes, Reject Request",
+    });
+  }
+
+  async function handleConfirmAppointmentDecision() {
+    if (!decisionTarget) return;
+    setEhrBusy(true);
+    try {
+      await api.updateAppointment(decisionTarget.appt._id, {
+        status: decisionTarget.status,
+        doctorName: currentDoctorName,
+      });
+      await loadDashboardData(decisionTarget.appt.patientCode || "");
+      setDecisionTarget(null);
+    } finally {
+      setEhrBusy(false);
+    }
+  }
+
+  function openPatientEhr(row) {
+    if (row.patientRecord) {
+      setEhrModalRecord(row.patientRecord);
+      return;
+    }
+    api
+      .getRecordByCode(row.patientCode, currentDoctorName)
+      .then((res) => {
+        if (res.data) setEhrModalRecord(res.data);
+      })
+      .catch(() => {});
+  }
+
+  function openTelemedicineForRow(row) {
+    const patientObj = row.patientRecord || {
+      patientCode: row.patientCode,
+      name: row.patientName,
+    };
+    navigate("/doctor/telemedicine", {
+      state: { patient: patientObj, preferredMode: row.type },
+    });
   }
 
   return (
     <PortalLayout mode="doctor">
+      {/* Header */}
       <div className="vb-page-header" style={{ alignItems: "center" }}>
         <div>
-          <h1 className="vb-page-title">Dr. Meera Sharma</h1>
-          <p className="vb-page-subtitle">Consultation in Progress</p>
+          <h1 className="vb-page-title">{currentDoctorName}</h1>
+          <p className="vb-page-subtitle">Consultation Overview &amp; Schedule</p>
         </div>
-        <span className="vb-security-pill-compact">
-          <span style={{ width: 9, height: 9, borderRadius: "50%", background: "#16a34a" }} />
-          Online
-        </span>
-      </div>
-
-      {/* Top Row: Split Video + Patient EHR */}
-      <div style={{ display: "grid", gridTemplateColumns: "1.45fr 1fr", gap: "1.15rem", marginBottom: "1.15rem" }}>
-        {/* Video Call Panel */}
-        <div
-          className="vb-card"
-          style={{
-            overflow: "hidden",
-            position: "relative",
-            background: "#131c26",
-            minHeight: 280,
-            display: "grid",
-            gridTemplateColumns: "1fr 1fr",
-          }}
-        >
-          <img
-            src="/images/patient-siddhant.jpg"
-            alt="Patient"
-            style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: "top center" }}
-          />
-          {camOff ? (
-            <div style={{ display: "grid", placeItems: "center", color: "#94a3b8", background: "#1e293b" }}>
-              Camera Paused
-            </div>
-          ) : (
-            <img
-              src="/images/doctor-meera.jpg"
-              alt="Dr. Meera Sharma"
-              style={{
-                width: "100%",
-                height: "100%",
-                objectFit: "cover",
-                objectPosition: "top center",
-                borderLeft: "2px solid #1f2937",
-              }}
-            />
-          )}
-
-          {/* Bottom Controls */}
-          <div
-            style={{
-              position: "absolute",
-              bottom: 14,
-              left: "50%",
-              transform: "translateX(-50%)",
-              display: "flex",
-              gap: "0.75rem",
-              background: "rgba(15, 23, 34, 0.72)",
-              padding: "0.45rem 0.85rem",
-              borderRadius: 9999,
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => setMuted((m) => !m)}
-              style={{
-                width: 38,
-                height: 38,
-                borderRadius: "50%",
-                border: "none",
-                background: muted ? "#dc2626" : "#334155",
-                color: "#fff",
-                display: "grid",
-                placeItems: "center",
-                cursor: "pointer",
-              }}
-            >
-              {muted ? <MicOff size={17} /> : <Mic size={17} />}
-            </button>
-            <button
-              type="button"
-              onClick={() => setCamOff((c) => !c)}
-              style={{
-                width: 38,
-                height: 38,
-                borderRadius: "50%",
-                border: "none",
-                background: camOff ? "#dc2626" : "#334155",
-                color: "#fff",
-                display: "grid",
-                placeItems: "center",
-                cursor: "pointer",
-              }}
-            >
-              {camOff ? <VideoOff size={17} /> : <Video size={17} />}
-            </button>
-            <button
-              type="button"
-              style={{
-                width: 38,
-                height: 38,
-                borderRadius: "50%",
-                border: "none",
-                background: "#dc2626",
-                color: "#fff",
-                display: "grid",
-                placeItems: "center",
-                cursor: "pointer",
-              }}
-            >
-              <PhoneOff size={17} />
-            </button>
-            <button
-              type="button"
-              style={{
-                width: 38,
-                height: 38,
-                borderRadius: "50%",
-                border: "none",
-                background: "#334155",
-                color: "#fff",
-                display: "grid",
-                placeItems: "center",
-                cursor: "pointer",
-              }}
-            >
-              <Maximize2 size={17} />
-            </button>
-          </div>
-        </div>
-
-        {/* Patient EHR Card */}
-        <div className="vb-card" style={{ padding: "1.15rem" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", marginBottom: "0.85rem" }}>
-            <ClipboardList size={19} color="#0b848c" />
-            <h3 style={{ fontSize: "1.06rem" }}>Patient EHR</h3>
-          </div>
-
-          <div className="vb-tabs">
-            {[
-              { id: "history", label: "Medical History" },
-              { id: "prescriptions", label: "Prescriptions" },
-              { id: "labs", label: "Lab Reports" },
-              { id: "allergies", label: "Allergies" },
-            ].map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className={`vb-tab${ehrTab === t.id ? " active" : ""}`}
-                style={{ padding: "0.45rem 0.65rem", fontSize: "0.8rem" }}
-                onClick={() => setEhrTab(t.id)}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-
-          <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: "0.65rem", fontSize: "0.88rem" }}>
-            {ehrTab === "history" &&
-              (record?.medicalHistory || [
-                { title: "General Checkup", date: "Mar 10, 2025" },
-                { title: "Viral Fever", date: "Jan 22, 2025" },
-                { title: "Annual Health Check", date: "Nov 14, 2024" },
-              ]).map((h, i) => (
-                <li key={i} style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                  <span style={{ width: 6, height: 6, borderRadius: "50%", background: "#0b848c" }} />
-                  <strong>{h.title}</strong>
-                  <span style={{ color: "#526a88" }}>– {h.date}</span>
-                </li>
-              ))}
-            {ehrTab === "prescriptions" &&
-              (record?.prescriptions || []).slice(0, 4).map((p, i) => (
-                <li key={i}>
-                  <strong>{p.medicine}</strong> · {p.frequency}
-                </li>
-              ))}
-            {ehrTab === "labs" &&
-              (record?.labReports || []).map((l, i) => (
-                <li key={i}>
-                  <strong>{l.title}</strong> · {l.status}
-                </li>
-              ))}
-            {ehrTab === "allergies" &&
-              (record?.allergies || []).map((a, i) => (
-                <li key={i} style={{ color: "#b45309" }}>
-                  <strong>{a.name}</strong> ({a.severity})
-                </li>
-              ))}
-          </ul>
-        </div>
-      </div>
-
-      {/* Bottom Row: Consultation Chat + Generate e-Prescription */}
-      <div style={{ display: "grid", gridTemplateColumns: "1.45fr 1fr", gap: "1.15rem" }}>
-        <div className="vb-card" style={{ padding: "1.15rem", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-          <div>
-            <div className="vb-tabs">
-              <button
-                type="button"
-                className={`vb-tab${chatTab === "chat" ? " active" : ""}`}
-                onClick={() => setChatTab("chat")}
-              >
-                Chat
-              </button>
-              <button
-                type="button"
-                className={`vb-tab${chatTab === "notes" ? " active" : ""}`}
-                onClick={() => setChatTab("notes")}
-              >
-                Notes
-              </button>
-            </div>
-
-            {chatTab === "chat" ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", marginBottom: "0.9rem" }}>
-                {messages.map((m, idx) => (
-                  <div
-                    key={idx}
-                    style={{
-                      display: "flex",
-                      justifyContent: m.sender === "doctor" ? "flex-end" : "flex-start",
-                      alignItems: "flex-end",
-                      gap: "0.5rem",
-                    }}
-                  >
-                    {m.sender === "patient" && <DoctorAvatar id="siddhant" size={30} rounded="50%" />}
-                    <div
-                      style={{
-                        background: m.sender === "doctor" ? "#dff6f7" : "#f1f6fb",
-                        padding: "0.6rem 0.9rem",
-                        borderRadius: 12,
-                        maxWidth: "72%",
-                        fontSize: "0.88rem",
-                      }}
-                    >
-                      {m.text}
-                    </div>
-                    {m.sender === "doctor" && <DoctorAvatar id="meera" size={30} rounded="50%" />}
-                    <span style={{ fontSize: "0.72rem", color: "#64748b" }}>{m.time}</span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <textarea
-                rows={4}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                style={{
-                  width: "100%",
-                  border: "1px solid #d5e3ef",
-                  borderRadius: 10,
-                  padding: "0.75rem",
-                  marginBottom: "0.75rem",
-                  fontSize: "0.88rem",
-                }}
-              />
-            )}
-          </div>
-
-          {chatTab === "chat" && (
-            <form onSubmit={handleSend} style={{ display: "flex", gap: "0.6rem" }}>
-              <input
-                type="text"
-                placeholder="Type a message..."
-                value={chatText}
-                onChange={(e) => setChatText(e.target.value)}
-                style={{
-                  flex: 1,
-                  border: "1px solid #d5e3ef",
-                  borderRadius: 10,
-                  padding: "0.6rem 0.85rem",
-                  fontSize: "0.9rem",
-                }}
-              />
-              <button type="submit" className="vb-btn-primary-rect" style={{ padding: "0.6rem 1rem" }}>
-                <Send size={16} />
-              </button>
-            </form>
-          )}
-        </div>
-
-        {/* Generate e-Prescription CTA Card */}
-        <div
-          className="vb-card"
-          style={{
-            padding: "1.4rem",
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "center",
-            justifyContent: "center",
-            textAlign: "center",
-            background: "linear-gradient(180deg, #ffffff 0%, #f1f9fc 100%)",
-          }}
-        >
-          <div
-            style={{
-              width: 62,
-              height: 62,
-              borderRadius: 16,
-              background: "#e1f4f6",
-              display: "grid",
-              placeItems: "center",
-              marginBottom: "0.85rem",
-            }}
-          >
-            <FilePlus2 size={30} color="#0b848c" />
-          </div>
-          <h3 style={{ fontSize: "1.15rem", marginBottom: "0.35rem" }}>Generate e-Prescription</h3>
-          <p style={{ fontSize: "0.86rem", color: "#526a88", marginBottom: "1.15rem", maxWidth: 230 }}>
-            Add prescription details and generate e-prescription.
-          </p>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.65rem" }}>
           <button
             type="button"
-            className="vb-btn-primary-rect"
-            style={{ width: "100%", padding: "0.75rem" }}
-            onClick={() => navigate("/doctor/e-prescriptions")}
+            className="vb-btn-outline-rect"
+            style={{ fontSize: "0.84rem", padding: "0.45rem 0.9rem" }}
+            onClick={() => navigate("/doctor/telemedicine")}
           >
-            Generate e-Prescription
+            <Video size={15} /> Open Video Call
           </button>
+          <span className="vb-security-pill-compact">
+            <span style={{ width: 9, height: 9, borderRadius: "50%", background: "#16a34a" }} />
+            Online
+          </span>
         </div>
       </div>
+
+      {/* 4 Top KPI Summary Cards */}
+      <div className="vb-kpi-4col">
+        <div className="vb-card" style={{ padding: "1rem 1.15rem" }}>
+          <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "#334d70", marginBottom: "0.4rem" }}>
+            Total Consultations Completed
+          </div>
+          <div style={{ fontSize: "1.95rem", fontWeight: 800, color: "#15803d", lineHeight: 1.15 }}>
+            {completedRows.length}
+          </div>
+        </div>
+
+        <div className="vb-card" style={{ padding: "1rem 1.15rem" }}>
+          <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "#334d70", marginBottom: "0.4rem" }}>
+            Upcoming Consultations
+          </div>
+          <div style={{ fontSize: "1.65rem", fontWeight: 800, color: "#0f5298", lineHeight: 1.2 }}>
+            {upcomingRows.length + pendingRows.length} Upcoming
+          </div>
+          {pendingRows.length > 0 && (
+            <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#b45309", marginTop: 3 }}>
+              {pendingRows.length} awaiting approval
+            </div>
+          )}
+        </div>
+
+        <div className="vb-card" style={{ padding: "1rem 1.15rem" }}>
+          <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "#334d70", marginBottom: "0.35rem" }}>
+            Next Scheduled Session
+          </div>
+          {nextSession ? (
+            <>
+              <div style={{ fontSize: "0.96rem", fontWeight: 800, color: "#0C2454", lineHeight: 1.35 }}>
+                {nextSession.dateTimeLabel}
+              </div>
+              <div style={{ fontSize: "0.86rem", fontWeight: 600, color: "#1e3a6e" }}>
+                (Patient: {nextSession.patientName})
+              </div>
+            </>
+          ) : (
+            <div style={{ fontSize: "0.9rem", color: "#64748b", fontWeight: 600 }}>
+              No upcoming sessions scheduled
+            </div>
+          )}
+        </div>
+
+        <div className="vb-card" style={{ padding: "0.95rem 1.15rem" }}>
+          <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "#334d70", marginBottom: "0.45rem" }}>
+            Consultation Type Split
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
+            <TypeDonut videoPct={videoPct} chatPct={chatPct} />
+            <div style={{ fontSize: "0.84rem", color: "#0C2454", lineHeight: 1.55, fontWeight: 600 }}>
+              <div>Video Call: {videoPct}%</div>
+              <div>Chat: {chatPct}%</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Incoming Booking Requests Banner (Surfaces automatically when requests are Pending) */}
+      <AppointmentRequestsCard
+        doctorName={currentDoctorName}
+        compactWhenEmpty
+        onAccepted={(appt) => loadDashboardData(appt?.patientCode || "")}
+      />
+
+      {/* Main Consultations Table Card */}
+      <div className="vb-card" style={{ padding: "1.2rem 1.35rem" }}>
+        <h2 style={{ fontSize: "1.28rem", fontWeight: 800, color: "#0C2454", marginBottom: "0.75rem" }}>
+          Consultations
+        </h2>
+
+        {/* Filter Tabs + Controls */}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "0.85rem",
+            borderBottom: "1px solid #e4eff7",
+            paddingBottom: "0.65rem",
+            marginBottom: "0.75rem",
+            flexWrap: "wrap",
+          }}
+        >
+          <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
+            {[
+              { id: "all", label: `All (${consultationRows.length})` },
+              { id: "upcoming", label: `Upcoming (${upcomingRows.length + pendingRows.length})` },
+              ...(pendingRows.length > 0 ? [{ id: "pending", label: `Pending (${pendingRows.length})` }] : []),
+              { id: "completed", label: `Completed (${completedRows.length})` },
+            ].map((t) => {
+              const active = activeFilterTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setActiveFilterTab(t.id)}
+                  style={{
+                    border: "none",
+                    borderBottom: active ? "2.5px solid #0a8d86" : "2.5px solid transparent",
+                    background: "transparent",
+                    padding: "0.4rem 0.75rem",
+                    fontSize: "0.88rem",
+                    fontWeight: active ? 700 : 500,
+                    color: active ? "#0C2454" : "#526a88",
+                    cursor: "pointer",
+                  }}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", flexWrap: "wrap" }}>
+            <select
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+              style={{
+                border: "1px solid #d5e3ef",
+                borderRadius: 9,
+                padding: "0.42rem 0.7rem",
+                fontSize: "0.82rem",
+                color: "#0C2454",
+                background: "#fff",
+              }}
+            >
+              <option value="all">Consultation Type</option>
+              <option value="video">Video Call</option>
+              <option value="chat">Chat</option>
+            </select>
+
+            <select
+              value={dateFilter}
+              onChange={(e) => setDateFilter(e.target.value)}
+              style={{
+                border: "1px solid #d5e3ef",
+                borderRadius: 9,
+                padding: "0.42rem 0.7rem",
+                fontSize: "0.82rem",
+                color: "#0C2454",
+                background: "#fff",
+              }}
+            >
+              <option value="all">Date range</option>
+              <option value="upcoming">Upcoming / Active</option>
+              <option value="past">Past Consultations</option>
+            </select>
+
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "0.4rem",
+                border: "1px solid #d5e3ef",
+                borderRadius: 9,
+                padding: "0.38rem 0.7rem",
+                background: "#fff",
+                minWidth: 185,
+              }}
+            >
+              <input
+                type="text"
+                placeholder="Search patient..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                style={{ border: "none", outline: "none", fontSize: "0.83rem", flex: 1 }}
+              />
+              <Search size={15} color="#526a88" />
+            </div>
+          </div>
+        </div>
+
+        {/* Table */}
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.87rem" }}>
+            <thead>
+              <tr style={{ textAlign: "left", color: "#0C2454", borderBottom: "1px solid #e4eff7" }}>
+                <th style={{ padding: "0.65rem 0.55rem", fontWeight: 700 }}>Date &amp; Time</th>
+                <th style={{ padding: "0.65rem 0.55rem", fontWeight: 700 }}>Patient Name &amp; ID</th>
+                <th style={{ padding: "0.65rem 0.55rem", fontWeight: 700 }}>Consultation Type</th>
+                <th style={{ padding: "0.65rem 0.55rem", fontWeight: 700 }}>Reason</th>
+                <th style={{ padding: "0.65rem 0.55rem", fontWeight: 700 }}>Status</th>
+                <th style={{ padding: "0.65rem 0.55rem", fontWeight: 700, textAlign: "right" }}>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pagedRows.length === 0 ? (
+                <tr>
+                  <td colSpan={6} style={{ padding: "1.6rem", textAlign: "center", color: "#64748b" }}>
+                    No consultations match the selected filters.
+                  </td>
+                </tr>
+              ) : (
+                pagedRows.map((row) => (
+                  <tr key={row.id} style={{ borderBottom: "1px solid #eef4fa" }}>
+                    <td style={{ padding: "0.75rem 0.55rem", color: "#1e293b", whiteSpace: "nowrap" }}>
+                      {row.dateTimeLabel}
+                    </td>
+                    <td style={{ padding: "0.75rem 0.55rem", fontWeight: 600, color: "#0C2454" }}>
+                      {row.patientName} ({row.patientCode})
+                    </td>
+                    <td style={{ padding: "0.75rem 0.55rem" }}>
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: 5,
+                          background: "#eef4f8",
+                          border: "1px solid #d5e2ec",
+                          borderRadius: 9999,
+                          padding: "0.22rem 0.7rem",
+                          fontSize: "0.78rem",
+                          fontWeight: 600,
+                          color: "#0C2454",
+                        }}
+                      >
+                        {row.type === "video" ? (
+                          <Video size={13} color="#0b848c" />
+                        ) : (
+                          <MessageSquare size={13} color="#0b848c" />
+                        )}
+                        {row.typeLabel}
+                      </span>
+                    </td>
+                    <td style={{ padding: "0.75rem 0.55rem", color: "#334155" }}>{row.reason}</td>
+                    <td style={{ padding: "0.75rem 0.55rem" }}>
+                      <span
+                        style={{
+                          display: "inline-block",
+                          borderRadius: 9999,
+                          padding: "0.22rem 0.7rem",
+                          fontSize: "0.76rem",
+                          fontWeight: 700,
+                          background:
+                            row.status === "Upcoming"
+                              ? "#dcf4f2"
+                              : row.status === "Pending"
+                              ? "#fef3c7"
+                              : row.status === "Declined"
+                              ? "#fee2e2"
+                              : "#eef2f6",
+                          color:
+                            row.status === "Upcoming"
+                              ? "#0a7d77"
+                              : row.status === "Pending"
+                              ? "#b45309"
+                              : row.status === "Declined"
+                              ? "#b91c1c"
+                              : "#475569",
+                        }}
+                      >
+                        {row.status === "Pending" ? "Pending Approval" : row.status}
+                      </span>
+                    </td>
+                    <td style={{ padding: "0.75rem 0.55rem", textAlign: "right", whiteSpace: "nowrap" }}>
+                      {row.status === "Pending" && row.rawAppointment ? (
+                        <div style={{ display: "inline-flex", gap: "0.4rem" }}>
+                          <button
+                            type="button"
+                            className="vb-btn-outline-rect"
+                            style={{ color: "#dc2626", borderColor: "#fecaca", padding: "0.35rem 0.7rem", fontSize: "0.78rem" }}
+                            onClick={() => promptAppointmentDecision(row.rawAppointment, "Rejected")}
+                          >
+                            <XCircle size={13} /> Reject
+                          </button>
+                          <button
+                            type="button"
+                            className="vb-btn-primary-rect"
+                            style={{ padding: "0.35rem 0.75rem", fontSize: "0.78rem" }}
+                            onClick={() => promptAppointmentDecision(row.rawAppointment, "Confirmed")}
+                          >
+                            <CheckCircle2 size={13} /> Accept
+                          </button>
+                        </div>
+                      ) : row.status === "Upcoming" ? (
+                        <div style={{ display: "inline-flex", gap: "0.4rem" }}>
+                          <button
+                            type="button"
+                            className="vb-btn-outline-rect"
+                            style={{ padding: "0.38rem 0.7rem", fontSize: "0.78rem" }}
+                            onClick={() => openPatientEhr(row)}
+                          >
+                            EHR
+                          </button>
+                          <button
+                            type="button"
+                            className="vb-btn-primary-rect"
+                            style={{ padding: "0.38rem 0.9rem", fontSize: "0.8rem" }}
+                            onClick={() => openTelemedicineForRow(row)}
+                          >
+                            {row.type === "chat" ? "Open Chat" : "Join Video"}
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="vb-btn-outline-rect"
+                          style={{ padding: "0.38rem 0.85rem", fontSize: "0.8rem", background: "#f8fafc" }}
+                          onClick={() => openPatientEhr(row)}
+                        >
+                          View Summary
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination Footer */}
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "0.75rem",
+            paddingTop: "0.95rem",
+            flexWrap: "wrap",
+            fontSize: "0.84rem",
+            color: "#334d70",
+          }}
+        >
+          <div>
+            Showing {filteredRows.length === 0 ? 0 : pageStart + 1}–{Math.min(pageStart + PAGE_SIZE, filteredRows.length)} of{" "}
+            {filteredRows.length} consultations
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+            <button
+              type="button"
+              className="vb-btn-outline-rect"
+              disabled={safePage <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              style={{ padding: "0.34rem 0.75rem", fontSize: "0.8rem", opacity: safePage <= 1 ? 0.5 : 1 }}
+            >
+              Previous
+            </button>
+            {Array.from({ length: totalPages }, (_, i) => i + 1).map((pNum) => (
+              <button
+                key={pNum}
+                type="button"
+                onClick={() => setPage(pNum)}
+                style={{
+                  minWidth: 32,
+                  height: 32,
+                  borderRadius: 8,
+                  border: pNum === safePage ? "none" : "1px solid #d5e3ef",
+                  background: pNum === safePage ? "#0a8d86" : "#ffffff",
+                  color: pNum === safePage ? "#ffffff" : "#0C2454",
+                  fontWeight: 700,
+                  fontSize: "0.8rem",
+                  cursor: "pointer",
+                }}
+              >
+                {pNum}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="vb-btn-outline-rect"
+              disabled={safePage >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              style={{ padding: "0.34rem 0.75rem", fontSize: "0.8rem", opacity: safePage >= totalPages ? 0.5 : 1 }}
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Interactive Patient EHR Summary Modal (Opened on View Summary / EHR click) */}
+      {ehrModalRecord && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(12,36,84,0.45)",
+            display: "grid",
+            placeItems: "center",
+            zIndex: 105,
+            padding: "1rem",
+          }}
+          onClick={() => setEhrModalRecord(null)}
+        >
+          <div
+            className="vb-card"
+            style={{ width: "min(760px, 96vw)", maxHeight: "90vh", overflowY: "auto", padding: "1.35rem" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", marginBottom: "0.85rem", flexWrap: "wrap" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.55rem" }}>
+                <ClipboardList size={20} color="#0a8d86" />
+                <div>
+                  <h3 style={{ fontSize: "1.12rem" }}>
+                    {ehrModalRecord.name} ({ehrModalRecord.patientCode}) — Patient EHR
+                  </h3>
+                  <div style={{ fontSize: "0.8rem", color: "#526a88" }}>
+                    Age: {ehrModalRecord.age} · {ehrModalRecord.gender}
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+                <button
+                  type="button"
+                  className="vb-btn-outline-rect"
+                  style={{ padding: "0.35rem 0.7rem", fontSize: "0.78rem" }}
+                  onClick={() => setModalState({ mode: "create", section: "medicalHistory" })}
+                >
+                  <Plus size={13} /> Add Visit
+                </button>
+                <button
+                  type="button"
+                  className="vb-btn-primary-rect"
+                  style={{ padding: "0.35rem 0.75rem", fontSize: "0.78rem" }}
+                  onClick={() =>
+                    navigate("/doctor/e-prescriptions", {
+                      state: {
+                        patient: ehrModalRecord,
+                        diagnosis: visitTitle,
+                        clinicalNotes: visitSummary,
+                      },
+                    })
+                  }
+                >
+                  <FilePlus2 size={14} /> Generate e-Prescription
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEhrModalRecord(null)}
+                  style={{ border: "1px solid #cbdbe8", background: "#fff", borderRadius: 8, width: 32, height: 32, display: "grid", placeItems: "center", cursor: "pointer" }}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+
+            <UnifiedEhrTimeline
+              record={ehrModalRecord}
+              editable
+              currentDoctorName={currentDoctorName}
+              maxHeight={320}
+              onAddEntry={(section) => setModalState({ mode: "create", section })}
+              onEditEntry={(section, entry) => setModalState({ mode: "edit", section, entry })}
+              onDeleteEntry={(section, entry) => {
+                const label =
+                  section === "medicalHistory"
+                    ? entry.title
+                    : section === "prescriptions"
+                    ? entry.medicine
+                    : entry.name;
+                setDeleteTarget({
+                  section,
+                  entry,
+                  tone: "danger",
+                  title: "Delete Your EHR Entry?",
+                  message: `Delete "${label}" from ${ehrModalRecord.name}'s EHR?`,
+                  finalMessage: "Final confirmation: This permanently deletes your EHR entry.",
+                  stepOneLabel: "Delete",
+                  finalLabel: "Yes, Delete Entry",
+                });
+              }}
+            />
+
+            <form onSubmit={handleAddEhrNote} style={{ display: "flex", flexDirection: "column", gap: "0.45rem", marginTop: "0.9rem" }}>
+              <div style={{ display: "flex", gap: "0.55rem", alignItems: "center", flexWrap: "wrap" }}>
+                <input
+                  type="text"
+                  placeholder="Add consultation diagnosis/visit..."
+                  value={visitTitle}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setVisitTitle(val);
+                    updateConsultationDraft(ehrModalRecord.patientCode, { diagnosis: val });
+                  }}
+                  style={{ flex: 1, minWidth: 200, border: "1px solid #d5e3ef", borderRadius: 9, padding: "0.52rem 0.75rem", fontSize: "0.84rem" }}
+                  required
+                />
+                <button type="submit" className="vb-btn-primary-rect" style={{ padding: "0.52rem 0.95rem", fontSize: "0.82rem" }}>
+                  + Log New Consultation
+                </button>
+              </div>
+              {ehrSavedMsg && <div style={{ fontSize: "0.76rem", color: "#15803d", fontWeight: 600 }}>{ehrSavedMsg}</div>}
+              {ehrErrorMsg && <div style={{ fontSize: "0.76rem", color: "#dc2626", fontWeight: 600 }}>{ehrErrorMsg}</div>}
+            </form>
+          </div>
+        </div>
+      )}
+
+      <EhrEntryModal
+        modalState={modalState}
+        busy={ehrBusy}
+        onClose={() => setModalState(null)}
+        onSave={handleModalSave}
+      />
+      <DoubleConfirmModal
+        action={deleteTarget || decisionTarget}
+        busy={ehrBusy}
+        onCancel={() => {
+          setDeleteTarget(null);
+          setDecisionTarget(null);
+        }}
+        onConfirm={() => {
+          if (deleteTarget) return handleConfirmDelete();
+          if (decisionTarget) return handleConfirmAppointmentDecision();
+        }}
+      />
     </PortalLayout>
   );
 }

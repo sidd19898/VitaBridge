@@ -4,41 +4,138 @@ import {
   Search,
   ShieldCheck,
   User,
-  Calendar,
-  Pill,
-  FlaskConical,
-  AlertTriangle,
   FilePlus2,
-  CheckCircle2,
+  Plus,
 } from "lucide-react";
 import { PortalLayout } from "../components/PortalLayout";
+import { AppointmentRequestsCard } from "../components/AppointmentRequestsCard";
+import { EhrEntryModal } from "../components/EhrEntryModal";
+import { DoubleConfirmModal } from "../components/DoubleConfirmModal";
+import { PrescriptionPdfModal } from "../components/PrescriptionPdfModal";
+import { UnifiedEhrTimeline } from "../components/UnifiedEhrTimeline";
 import { api } from "../services/api";
+import { useAuth } from "../context/AuthContext";
+import { getActiveDoctorName } from "../utils/doctorUtils";
+import { buildPdfPayloadFromEhr } from "../utils/prescriptionPdfHelper";
 
 export function DoctorPatientRecordsPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const currentDoctorName = getActiveDoctorName(user);
   const [patients, setPatients] = useState([]);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState(null);
-  const [activeTab, setActiveTab] = useState("history");
+  const [modalState, setModalState] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [pdfRx, setPdfRx] = useState(null);
+  const [fullPrescriptions, setFullPrescriptions] = useState([]);
+  const [doctors, setDoctors] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
 
-  async function loadPatients(query = "") {
-    const res = await api.getRecords(query);
-    const list = (res.data || []).filter((p) => p.patientCode !== "P00128");
-    const displayList = list.length ? list : res.data || [];
+  async function loadPatients(query = "", focusCode = "") {
+    const res = await api.getRecords(query, currentDoctorName);
+    const displayList = res.data || [];
     setPatients(displayList);
-    if (!selected && displayList.length) {
-      const neha = displayList.find((p) => p.patientCode === "P00124") || displayList[0];
-      setSelected(neha);
+    if (displayList.length) {
+      const targetCode = focusCode || selected?.patientCode;
+      const next =
+        (targetCode && displayList.find((p) => p.patientCode === targetCode)) ||
+        displayList.find((p) => p.patientCode === "P00128") ||
+        displayList.find((p) => p.patientCode === "P00124") ||
+        displayList[0];
+      setSelected(next);
+    } else {
+      setSelected(null);
     }
   }
 
   useEffect(() => {
-    loadPatients();
-  }, []);
+    loadPatients(search);
+    api.getDoctors().then((res) => setDoctors(res.data || [])).catch(() => {});
+  }, [currentDoctorName]);
+
+  useEffect(() => {
+    if (!selected?.patientCode) {
+      setFullPrescriptions([]);
+      return;
+    }
+    api
+      .getPrescriptions("", "", selected.patientCode)
+      .then((res) => setFullPrescriptions(res.data || []))
+      .catch(() => {});
+  }, [selected?.patientCode]);
 
   function handleSearchChange(val) {
     setSearch(val);
     loadPatients(val);
+  }
+
+  function showToast(msg) {
+    setErrorMsg("");
+    setToast(msg);
+    setTimeout(() => setToast(""), 3500);
+  }
+
+  function applyUpdatedRecord(updated) {
+    setSelected(updated);
+    setPatients((prev) => prev.map((p) => (p.patientCode === updated.patientCode ? updated : p)));
+  }
+
+  async function handleSaveEhrModal(payload) {
+    if (!selected?.patientCode || !modalState) return;
+    setBusy(true);
+    try {
+      let res;
+      if (modalState.mode === "edit") {
+        res = await api.updateDoctorEhrEntry(
+          selected.patientCode,
+          modalState.section,
+          modalState.entry._id,
+          { ...payload, doctorName: currentDoctorName }
+        );
+      } else {
+        const body = { doctorName: currentDoctorName };
+        if (modalState.section === "medicalHistory") {
+          body.title = payload.title;
+          body.summary = payload.summary;
+        } else if (modalState.section === "prescriptions") {
+          body.prescription = payload;
+        } else if (modalState.section === "allergies") {
+          body.allergy = payload;
+        }
+        res = await api.addDoctorEhrEntry(selected.patientCode, body);
+      }
+      applyUpdatedRecord(res.data);
+      setModalState(null);
+      showToast(modalState.mode === "edit" ? "Your EHR entry was updated." : "New entry added to EHR.");
+    } catch (err) {
+      setErrorMsg(err.message || "Unable to modify EHR.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleConfirmDelete() {
+    if (!selected?.patientCode || !deleteTarget) return;
+    setBusy(true);
+    try {
+      const res = await api.deleteDoctorEhrEntry(
+        selected.patientCode,
+        deleteTarget.section,
+        deleteTarget.entry._id,
+        currentDoctorName
+      );
+      applyUpdatedRecord(res.data);
+      setDeleteTarget(null);
+      showToast("Your EHR entry was deleted.");
+    } catch (err) {
+      setErrorMsg(err.message || "Delete failed.");
+      setDeleteTarget(null);
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -46,14 +143,33 @@ export function DoctorPatientRecordsPage() {
       <div className="vb-page-header">
         <div>
           <h1 className="vb-page-title">Patient Records</h1>
-          <p className="vb-page-subtitle">Secure Electronic Health Records (EHR)</p>
+          <p className="vb-page-subtitle">
+            {currentDoctorName} · Full CRUD on your EHR entries, Read-only on other doctors&apos; entries
+          </p>
         </div>
         <div className="vb-security-pill-compact">
-          <ShieldCheck size={16} /> Secure • Role-based access
+          <ShieldCheck size={16} /> Secure • Doctor-scoped EHR
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "0.95fr 1.25fr", gap: "1.2rem" }}>
+      <AppointmentRequestsCard
+        doctorName={currentDoctorName}
+        compactWhenEmpty
+        onAccepted={(appt) => loadPatients(search, appt?.patientCode || "")}
+      />
+
+      {toast && (
+        <div style={{ background: "#dcfce7", border: "1px solid #86efac", color: "#166534", padding: "0.65rem 1rem", borderRadius: 12, marginBottom: "1rem", fontWeight: 600, fontSize: "0.86rem" }}>
+          {toast}
+        </div>
+      )}
+      {errorMsg && (
+        <div style={{ background: "#fef2f2", border: "1px solid #fecaca", color: "#b91c1c", padding: "0.65rem 1rem", borderRadius: 12, marginBottom: "1rem", fontWeight: 600, fontSize: "0.86rem" }}>
+          {errorMsg}
+        </div>
+      )}
+
+      <div className="vb-split-records">
         {/* Left: Patient Records List */}
         <div className="vb-card" style={{ padding: "1.15rem" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", marginBottom: "1rem" }}>
@@ -138,119 +254,75 @@ export function DoctorPatientRecordsPage() {
           <div className="vb-card" style={{ padding: "1.25rem", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
             <div>
               {/* Patient Header */}
-              <div style={{ display: "flex", alignItems: "center", gap: "1rem", marginBottom: "1rem" }}>
-                <div
-                  style={{
-                    width: 60,
-                    height: 60,
-                    borderRadius: "50%",
-                    background: "#dcf4f6",
-                    display: "grid",
-                    placeItems: "center",
-                    border: "1px solid #bce8ec",
-                  }}
-                >
-                  <User size={28} color="#0b848c" />
-                </div>
-                <div>
-                  <h2 style={{ fontSize: "1.45rem", fontWeight: 800 }}>{selected.name}</h2>
-                  <div style={{ fontSize: "0.9rem", color: "#3d5575" }}>
-                    Patient ID: <strong>{selected.patientCode}</strong> &nbsp;|&nbsp; Age: {selected.age} &nbsp;|&nbsp; {selected.gender}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", marginBottom: "1rem", flexWrap: "wrap" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
+                  <div
+                    style={{
+                      width: 60,
+                      height: 60,
+                      borderRadius: "50%",
+                      background: "#dcf4f6",
+                      display: "grid",
+                      placeItems: "center",
+                      border: "1px solid #bce8ec",
+                    }}
+                  >
+                    <User size={28} color="#0b848c" />
                   </div>
-                </div>
-              </div>
-
-              {/* Tabs */}
-              <div className="vb-tabs">
-                {[
-                  { id: "history", label: "Medical History", icon: Calendar },
-                  { id: "prescriptions", label: "Prescriptions", icon: Pill },
-                  { id: "labs", label: "Lab Reports", icon: FlaskConical },
-                  { id: "allergies", label: "Allergies", icon: AlertTriangle },
-                ].map((t) => {
-                  const Icon = t.icon;
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      className={`vb-tab${activeTab === t.id ? " active" : ""}`}
-                      onClick={() => setActiveTab(t.id)}
-                      style={{ fontSize: "0.84rem", padding: "0.5rem 0.85rem" }}
-                    >
-                      <Icon size={15} /> {t.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* 4 Quadrant Cards */}
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.95rem", marginBottom: "1rem" }}>
-                <div className="vb-card" style={{ padding: "1rem", borderRadius: 14 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", fontWeight: 700, marginBottom: "0.65rem" }}>
-                    <Calendar size={17} color="#0b848c" /> Medical History
-                  </div>
-                  <div style={{ borderLeft: "2px solid #96dce2", paddingLeft: "0.85rem", display: "flex", flexDirection: "column", gap: "0.55rem", fontSize: "0.84rem" }}>
-                    {selected.medicalHistory.map((h, i) => (
-                      <div key={i} style={{ position: "relative" }}>
-                        <span
-                          style={{
-                            position: "absolute",
-                            left: "-1.22rem",
-                            top: 5,
-                            width: 9,
-                            height: 9,
-                            borderRadius: "50%",
-                            background: "#0b848c",
-                          }}
-                        />
-                        <strong>{h.date}</strong> – {h.title}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="vb-card" style={{ padding: "1rem", borderRadius: 14 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", fontWeight: 700, marginBottom: "0.65rem" }}>
-                    <Pill size={17} color="#0b848c" /> Prescriptions
-                  </div>
-                  <ul style={{ paddingLeft: "1.1rem", display: "flex", flexDirection: "column", gap: "0.45rem", fontSize: "0.84rem" }}>
-                    {selected.prescriptions.map((rx, i) => (
-                      <li key={i}>
-                        <strong>{rx.medicine}</strong> – {rx.frequency}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div className="vb-card" style={{ padding: "1rem", borderRadius: 14 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", fontWeight: 700, marginBottom: "0.65rem" }}>
-                    <FlaskConical size={17} color="#0b848c" /> Lab Reports
-                  </div>
-                  <ul style={{ paddingLeft: "1.1rem", display: "flex", flexDirection: "column", gap: "0.45rem", fontSize: "0.84rem" }}>
-                    {selected.labReports.map((lab, i) => (
-                      <li key={i}>
-                        <strong>{lab.title}</strong> – {lab.date}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-
-                <div className="vb-card" style={{ padding: "1rem", borderRadius: 14 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", fontWeight: 700, marginBottom: "0.65rem" }}>
-                    <AlertTriangle size={17} color="#0b848c" /> Allergies
-                  </div>
-                  {selected.allergies.length === 0 ? (
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", color: "#15803d", fontSize: "0.88rem" }}>
-                      <CheckCircle2 size={18} /> No known allergies.
+                  <div>
+                    <h2 style={{ fontSize: "1.45rem", fontWeight: 800 }}>{selected.name}</h2>
+                    <div style={{ fontSize: "0.9rem", color: "#3d5575" }}>
+                      Patient ID: <strong>{selected.patientCode}</strong> &nbsp;|&nbsp; Age: {selected.age} &nbsp;|&nbsp; {selected.gender}
                     </div>
-                  ) : (
-                    selected.allergies.map((al, i) => (
-                      <div key={i} style={{ fontSize: "0.86rem", color: "#b45309" }}>
-                        <strong>{al.name}</strong> ({al.severity}) – {al.notes}
-                      </div>
-                    ))
-                  )}
+                  </div>
                 </div>
+                <button
+                  type="button"
+                  className="vb-btn-outline-rect"
+                  style={{ padding: "0.35rem 0.75rem", fontSize: "0.8rem" }}
+                  onClick={() => setModalState({ mode: "create", section: "medicalHistory" })}
+                >
+                  <Plus size={14} /> Add Visit
+                </button>
+              </div>
+
+              <div style={{ marginBottom: "1rem" }}>
+                <UnifiedEhrTimeline
+                  record={selected}
+                  editable
+                  currentDoctorName={currentDoctorName}
+                  maxHeight={400}
+                  onAddEntry={(section) => setModalState({ mode: "create", section })}
+                  onEditEntry={(section, entry) => setModalState({ mode: "edit", section, entry })}
+                  onDeleteEntry={(section, entry) => {
+                    const label =
+                      section === "medicalHistory"
+                        ? entry.title
+                        : section === "prescriptions"
+                        ? entry.medicine
+                        : entry.name;
+                    setDeleteTarget({
+                      section,
+                      entry,
+                      tone: "danger",
+                      title: "Delete Your EHR Entry?",
+                      message: `Delete "${label}" from ${selected.name}'s EHR?`,
+                      finalMessage: "Final confirmation: This permanently deletes your EHR entry.",
+                      stepOneLabel: "Delete",
+                      finalLabel: "Yes, Delete Entry",
+                    });
+                  }}
+                  onShowPdf={(ehrRx) =>
+                    setPdfRx(
+                      buildPdfPayloadFromEhr({
+                        ehrRx,
+                        record: selected,
+                        fullPrescriptions,
+                        doctors,
+                      })
+                    )
+                  }
+                />
               </div>
             </div>
 
@@ -283,7 +355,31 @@ export function DoctorPatientRecordsPage() {
             </div>
           </div>
         )}
+        {!selected && (
+          <div className="vb-card" style={{ padding: "2rem", display: "grid", placeItems: "center", textAlign: "center", color: "#526a88" }}>
+            <div>
+              <h3 style={{ marginBottom: "0.4rem", color: "#0C2454" }}>No Accepted Patient Selected</h3>
+              <p style={{ fontSize: "0.9rem" }}>
+                Only patients whose appointment request you have accepted appear here with full EHR access.
+              </p>
+            </div>
+          </div>
+        )}
       </div>
+
+      <EhrEntryModal
+        modalState={modalState}
+        busy={busy}
+        onClose={() => setModalState(null)}
+        onSave={handleSaveEhrModal}
+      />
+      <DoubleConfirmModal
+        action={deleteTarget}
+        busy={busy}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
+      />
+      <PrescriptionPdfModal prescription={pdfRx} onClose={() => setPdfRx(null)} />
     </PortalLayout>
   );
 }

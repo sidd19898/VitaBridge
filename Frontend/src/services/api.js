@@ -1,7 +1,9 @@
+import { getAuthToken } from "../utils/sessionStore";
+
 const API_BASE = import.meta.env.VITE_API_URL || "/api";
 
 async function request(path, options = {}) {
-  const token = localStorage.getItem("vb_token");
+  const token = getAuthToken();
   const response = await fetch(`${API_BASE}${path}`, {
     headers: {
       "Content-Type": "application/json",
@@ -26,24 +28,111 @@ export const api = {
     request("/auth/login", { method: "POST", body: JSON.stringify(payload) }),
   register: (payload) =>
     request("/auth/register", { method: "POST", body: JSON.stringify(payload) }),
+  getMe: () => request("/auth/me"),
+  changePassword: (payload) =>
+    request("/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  deactivateAccount: () => request("/auth/account", { method: "DELETE" }),
   getDoctors: (params = {}) => {
     const qs = new URLSearchParams(
       Object.entries(params).filter(([, v]) => v !== "" && v !== undefined && v !== null)
     ).toString();
     return request(`/doctors${qs ? `?${qs}` : ""}`);
   },
-  getRecords: (search = "") =>
-    request(`/records${search ? `?search=${encodeURIComponent(search)}` : ""}`),
-  getRecordByCode: (code) => request(`/records/${encodeURIComponent(code)}`),
-  getAppointments: () => request("/appointments"),
+  getNearbyDoctors: (lng, lat) => request(`/doctors/nearby?lng=${lng}&lat=${lat}`),
+  getDoctorProfile: (email = "meera@vitabridge.in") => {
+    const token = getAuthToken();
+    if (token) {
+      return request("/doctors/me");
+    }
+    return request(`/doctors/profile?email=${encodeURIComponent(email)}`);
+  },
+  updateDoctorProfile: (payload) => {
+    const token = getAuthToken();
+    if (token) {
+      return request("/doctors/me", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+    }
+    return request("/doctors/profile", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+  getRecords: (search = "", doctorName = "") => {
+    const qs = new URLSearchParams();
+    if (search) qs.set("search", search);
+    if (doctorName) qs.set("doctorName", doctorName);
+    const str = qs.toString();
+    return request(`/records${str ? `?${str}` : ""}`);
+  },
+  getRecordByCode: (code, doctorName = "") => {
+    const qs = doctorName ? `?doctorName=${encodeURIComponent(doctorName)}` : "";
+    return request(`/records/${encodeURIComponent(code)}${qs}`);
+  },
+  addDoctorEhrEntry: (code, payload) =>
+    request(`/records/${encodeURIComponent(code)}/ehr`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateDoctorEhrEntry: (code, section, entryId, payload) =>
+    request(`/records/${encodeURIComponent(code)}/ehr/${section}/${entryId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteDoctorEhrEntry: (code, section, entryId, doctorName = "") => {
+    const qs = doctorName ? `?doctorName=${encodeURIComponent(doctorName)}` : "";
+    return request(`/records/${encodeURIComponent(code)}/ehr/${section}/${entryId}${qs}`, {
+      method: "DELETE",
+    });
+  },
+  getPatientProfile: (code = "P00128") => {
+    const token = getAuthToken();
+    if (token) {
+      return request("/patients/me");
+    }
+    return request(`/patients/${encodeURIComponent(code)}`);
+  },
+  updateProfile: (code, payload) => {
+    const token = getAuthToken();
+    if (token) {
+      return request("/patients/me", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+    }
+    return request(`/patients/${encodeURIComponent(code)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+  },
+  getAppointments: (params = {}) => {
+    const qs = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== "")
+    ).toString();
+    return request(`/appointments${qs ? `?${qs}` : ""}`);
+  },
   createAppointment: (payload) =>
     request("/appointments", { method: "POST", body: JSON.stringify(payload) }),
   updateAppointment: (id, payload) =>
     request(`/appointments/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
-  getPrescriptions: (search = "") =>
-    request(`/prescriptions${search ? `?search=${encodeURIComponent(search)}` : ""}`),
+  getPrescriptions: (search = "", doctorName = "", patientCode = "") => {
+    const qs = new URLSearchParams();
+    if (search) qs.set("search", search);
+    if (doctorName) qs.set("doctorName", doctorName);
+    if (patientCode) qs.set("patientCode", patientCode);
+    const str = qs.toString();
+    return request(`/prescriptions${str ? `?${str}` : ""}`);
+  },
   createPrescription: (payload) =>
     request("/prescriptions", { method: "POST", body: JSON.stringify(payload) }),
   aiChat: (payload) =>
     request("/ai/chat", { method: "POST", body: JSON.stringify(payload) }),
+  getTeleconsultMessages: (roomId) =>
+    request(`/teleconsult/messages?roomId=${encodeURIComponent(roomId)}`),
+  sendTeleconsultMessage: (payload) =>
+    request("/teleconsult/messages", { method: "POST", body: JSON.stringify(payload) }),
 };

@@ -1,9 +1,14 @@
 import bcrypt from "bcryptjs";
 import User from "../models/User.js";
+import PatientProfile from "../models/PatientProfile.js";
+import DoctorProfile from "../models/DoctorProfile.js";
+import Clinic from "../models/Clinic.js";
+import DoctorClinic from "../models/DoctorClinic.js";
 import Doctor from "../models/Doctor.js";
 import PatientRecord from "../models/PatientRecord.js";
 import Appointment from "../models/Appointment.js";
 import Prescription from "../models/Prescription.js";
+import Connection from "../models/Connection.js";
 
 /**
  * Populate MongoDB with realistic VitaBridge sample data when collections are empty.
@@ -27,6 +32,13 @@ export async function seedDatabase() {
         insuranceAccepted: true,
         mapPin: { x: 26, y: 40 },
         avatarId: "meera",
+        email: "meera.sharma@vitabridge.in",
+        phone: "+91 98201 11223",
+        licenseNumber: "MH-MMC-2016-48291",
+        experienceYears: "9 Years",
+        qualifications: "MBBS, MD (General Medicine)",
+        digitalSignatureUrl: "/images/signature-meera.svg",
+        consultationHours: "Mon–Sat · 9:30 AM – 6:30 PM",
       },
       {
         name: "Dr. Rajesh Kumar",
@@ -69,8 +81,28 @@ export async function seedDatabase() {
       {
         patientCode: "P00128",
         name: "Siddhant Angane",
-        age: 26,
+        age: 24,
         gender: "Male",
+        email: "siddhant.angane@example.com",
+        phone: "+91 98765 43210",
+        dateOfBirth: "Apr 15, 2001 (24 years)",
+        address: "123 Wellness Street, Pune, Maharashtra – 411001",
+        bloodGroup: "O+",
+        heightCm: "176 cm",
+        weightKg: "70 kg",
+        primaryPhysician: "Dr. Meera Sharma",
+        emergencyContact: {
+          name: "Priya Angane",
+          relation: "Mother",
+          phone: "+91 98765 43211",
+          address: "",
+        },
+        preferences: {
+          emailNotifications: true,
+          smsReminders: true,
+          twoFactorEnabled: true,
+          shareEhrInConsult: true,
+        },
         lastVisit: "Mar 10, 2025",
         vitals: {
           heartRate: "72 bpm",
@@ -360,26 +392,340 @@ export async function seedDatabase() {
     ]);
   }
 
-  const userCount = await User.countDocuments();
-  if (userCount === 0) {
-    const demoPass = await bcrypt.hash("vitabridge123", 10);
-    await User.insertMany([
+  const demoPass = await bcrypt.hash("vitabridge123", 10);
+
+  // Migrate or seed demo Patient User
+  let siddhantUser = await User.findOne({ email: "siddhant@vitabridge.in" }).select("+password");
+  if (!siddhantUser) {
+    siddhantUser = await User.create({
+      name: "Siddhant Angane",
+      email: "siddhant@vitabridge.in",
+      username: "siddhant",
+      phone: "+91 98765 43210",
+      password: demoPass,
+      roles: ["patient"],
+      profilePhoto: { url: "/images/patient-siddhant.jpg", publicId: "" },
+      isEmailVerified: true,
+      accountStatus: "active",
+    });
+  } else if (!siddhantUser.password) {
+    await User.collection.updateOne(
+      { _id: siddhantUser._id },
       {
-        name: "Siddhant Angane",
-        email: "siddhant@vitabridge.in",
+        $set: {
+          password: demoPass,
+          roles: ["patient"],
+          username: "siddhant",
+          profilePhoto: { url: "/images/patient-siddhant.jpg", publicId: "" },
+          isEmailVerified: true,
+          accountStatus: "active",
+          isDeleted: false,
+        },
+        $unset: { passwordHash: "", role: "", patientCode: "", specialty: "" },
+      }
+    );
+  }
+
+  // Migrate or seed demo Doctor User
+  let meeraUser = await User.findOne({ email: "meera@vitabridge.in" }).select("+password");
+  if (!meeraUser) {
+    meeraUser = await User.create({
+      name: "Dr. Meera Sharma",
+      email: "meera@vitabridge.in",
+      username: "drmeera",
+      phone: "+91 98201 11223",
+      password: demoPass,
+      roles: ["doctor"],
+      profilePhoto: { url: "/images/doctor-meera.jpg", publicId: "" },
+      isEmailVerified: true,
+      accountStatus: "active",
+    });
+  } else if (!meeraUser.password) {
+    await User.collection.updateOne(
+      { _id: meeraUser._id },
+      {
+        $set: {
+          password: demoPass,
+          roles: ["doctor"],
+          username: "drmeera",
+          profilePhoto: { url: "/images/doctor-meera.jpg", publicId: "" },
+          isEmailVerified: true,
+          accountStatus: "active",
+          isDeleted: false,
+        },
+        $unset: { passwordHash: "", role: "", patientCode: "", specialty: "" },
+      }
+    );
+  }
+
+  // Ensure additional doctor user accounts for testing multi-doctor EHR permissions
+  const extraDoctors = [
+    {
+      name: "Dr. Rajesh Kumar",
+      email: "rajesh@vitabridge.in",
+      username: "drrajesh",
+      phone: "+91 98201 22334",
+      photo: "/images/doctor-rajesh.jpg",
+      specialty: "Cardiologist",
+      regNo: "MH-MMC-2014-31902",
+      signatureUrl: "/images/signature-rajesh.svg",
+      exp: 11,
+      feeClinic: 700,
+    },
+    {
+      name: "Dr. Priya Nair",
+      email: "priya@vitabridge.in",
+      username: "drpriya",
+      phone: "+91 98201 33445",
+      photo: "/images/doctor-priya.jpg",
+      specialty: "Dermatologist",
+      regNo: "MH-MMC-2017-55410",
+      signatureUrl: "/images/signature-priya.svg",
+      exp: 8,
+      feeClinic: 600,
+    },
+  ];
+
+  for (const docSpec of extraDoctors) {
+    let docUser = await User.findOne({ email: docSpec.email });
+    if (!docUser) {
+      docUser = await User.create({
+        name: docSpec.name,
+        email: docSpec.email,
+        username: docSpec.username,
+        phone: docSpec.phone,
+        password: demoPass,
+        roles: ["doctor"],
+        profilePhoto: { url: docSpec.photo, publicId: "" },
+        isEmailVerified: true,
+        accountStatus: "active",
+      });
+    }
+    const existingDocProf = await DoctorProfile.findOne({ userId: docUser._id });
+    if (!existingDocProf) {
+      await DoctorProfile.create({
+        userId: docUser._id,
+        registrationAuthority: "Maharashtra Medical Council",
+        registrationNumber: docSpec.regNo,
+        digitalSignatureUrl: docSpec.signatureUrl,
+        specializations: [docSpec.specialty],
+        experienceYears: docSpec.exp,
+        consultationFees: [
+          { consultationType: "clinic", amount: docSpec.feeClinic, currency: "INR" },
+          { consultationType: "online", amount: docSpec.feeClinic - 200, currency: "INR" },
+        ],
+        services: { onlineConsultation: true, clinicConsultation: true, homeVisit: false },
+        languages: ["English", "Hindi"],
+        verification: { status: "verified", verifiedAt: new Date() },
+      });
+    }
+    await Doctor.updateOne(
+      { name: docSpec.name },
+      { $set: { email: docSpec.email, digitalSignatureUrl: docSpec.signatureUrl, licenseNumber: docSpec.regNo } }
+    );
+    await DoctorProfile.updateOne(
+      { userId: docUser._id, digitalSignatureUrl: { $in: [null, ""] } },
+      { $set: { digitalSignatureUrl: docSpec.signatureUrl } }
+    );
+  }
+
+  // Ensure PatientProfile (1:1 with Siddhant User)
+  const existingPatientProfile = await PatientProfile.findOne({ userId: siddhantUser._id });
+  if (!existingPatientProfile) {
+    await PatientProfile.create({
+      userId: siddhantUser._id,
+      patientCode: "P00128",
+      dateOfBirth: new Date("2001-04-15"),
+      gender: "male",
+      bloodGroup: "O+",
+      heightCm: "176 cm",
+      weightKg: "70 kg",
+      primaryPhysician: "Dr. Meera Sharma",
+      address: {
+        houseNo: "123",
+        street: "Wellness Street",
+        area: "Kothrud",
+        city: "Pune",
+        state: "Maharashtra",
+        pincode: "411001",
+        country: "India",
+      },
+      location: { type: "Point", coordinates: [73.8567, 18.5204] },
+      emergencyContact: {
+        name: "Priya Angane",
+        relationship: "Mother",
+        phone: "+91 98765 43211",
+        address: "",
+      },
+      profileCompletion: 95,
+      preferences: {
+        preferredLanguage: "English",
+        notificationsEnabled: true,
+        emailNotifications: true,
+        smsReminders: true,
+        twoFactorEnabled: true,
+        shareEhrInConsult: true,
+      },
+    });
+  }
+
+  // Ensure DoctorProfile, Clinic, and DoctorClinic (Many:Many)
+  let meeraDoctorProfile = await DoctorProfile.findOne({ userId: meeraUser._id });
+  if (!meeraDoctorProfile) {
+    meeraDoctorProfile = await DoctorProfile.create({
+      userId: meeraUser._id,
+      registrationAuthority: "Maharashtra Medical Council",
+      registrationNumber: "MH-MMC-2016-48291",
+      digitalSignatureUrl: "/images/signature-meera.svg",
+      specializations: ["General Physician"],
+      qualifications: [
+        { degree: "MBBS", institution: "KEM Hospital, Mumbai", passingYear: 2014 },
+        { degree: "MD (General Medicine)", institution: "Seth GS Medical College", passingYear: 2017 },
+      ],
+      experienceYears: 9,
+      certificates: [
+        {
+          title: "MMC Medical Registration Certificate",
+          documentUrl: "/certificates/mmc-48291.pdf",
+          issuedBy: "Maharashtra Medical Council",
+        },
+      ],
+      consultationFees: [
+        { consultationType: "clinic", amount: 500, currency: "INR" },
+        { consultationType: "online", amount: 300, currency: "INR" },
+        { consultationType: "home_visit", amount: 1000, currency: "INR" },
+      ],
+      services: {
+        onlineConsultation: true,
+        clinicConsultation: true,
+        homeVisit: true,
+      },
+      homeVisitAreas: [{ city: "Mumbai", area: "Andheri West", pincode: "400053" }],
+      consultationHours: "Mon–Sat · 9:30 AM – 6:30 PM",
+      languages: ["English", "Hindi", "Marathi"],
+      bio: "Dedicated General Physician focused on preventive care, chronic condition management, and seamless telemedicine consultations.",
+      verification: { status: "verified", verifiedAt: new Date() },
+    });
+  }
+
+  let apolloClinic = await Clinic.findOne({ name: "Apollo Clinic, Andheri" });
+  if (!apolloClinic) {
+    apolloClinic = await Clinic.create({
+      name: "Apollo Clinic, Andheri",
+      type: "clinic",
+      address: {
+        street: "Link Road",
+        area: "Andheri West",
+        city: "Mumbai",
+        state: "Maharashtra",
+        pincode: "400053",
+        country: "India",
+      },
+      location: { type: "Point", coordinates: [72.8362, 19.1364] },
+      contactNumber: "+91 22 2639 1000",
+      email: "andheri@apolloclinic.example",
+      createdBy: meeraUser._id,
+      status: "verified",
+    });
+  }
+
+  const existingLink = await DoctorClinic.findOne({
+    doctorId: meeraDoctorProfile._id,
+    clinicId: apolloClinic._id,
+  });
+  if (!existingLink) {
+    await DoctorClinic.create({
+      doctorId: meeraDoctorProfile._id,
+      clinicId: apolloClinic._id,
+      designation: "Senior General Physician",
+      consultationDays: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"],
+      isCurrentlyAssociated: true,
+    });
+  }
+
+  // Ensure existing P00128 record has profile fields populated
+  await PatientRecord.updateOne(
+    { patientCode: "P00128", dateOfBirth: { $exists: false } },
+    {
+      $set: {
+        age: 24,
+        email: "siddhant.angane@example.com",
         phone: "+91 98765 43210",
-        passwordHash: demoPass,
-        role: "patient",
-        patientCode: "P00128",
+        dateOfBirth: "Apr 15, 2001 (24 years)",
+        address: "123 Wellness Street, Pune, Maharashtra – 411001",
+        bloodGroup: "O+",
+        heightCm: "176 cm",
+        weightKg: "70 kg",
+        primaryPhysician: "Dr. Meera Sharma",
+        emergencyContact: {
+          name: "Priya Angane",
+          relation: "Mother",
+          phone: "+91 98765 43211",
+          address: "",
+        },
+        preferences: {
+          emailNotifications: true,
+          smsReminders: true,
+          twoFactorEnabled: true,
+          shareEhrInConsult: true,
+        },
       },
-      {
-        name: "Dr. Meera Sharma",
-        email: "meera@vitabridge.in",
+    }
+  );
+
+  // Ensure existing Dr. Meera Sharma records carry digitalSignatureUrl
+  await Doctor.updateOne(
+    { name: "Dr. Meera Sharma", digitalSignatureUrl: { $in: [null, ""] } },
+    { $set: { digitalSignatureUrl: "/images/signature-meera.svg" } }
+  );
+  await DoctorProfile.updateOne(
+    { userId: meeraUser._id, digitalSignatureUrl: { $in: [null, ""] } },
+    { $set: { digitalSignatureUrl: "/images/signature-meera.svg" } }
+  );
+
+  // Ensure existing Dr. Meera Sharma document has profile fields populated
+  await Doctor.updateOne(
+    { name: "Dr. Meera Sharma", licenseNumber: { $exists: false } },
+    {
+      $set: {
+        email: "meera.sharma@vitabridge.in",
         phone: "+91 98201 11223",
-        passwordHash: demoPass,
-        role: "doctor",
-        specialty: "General Physician",
+        licenseNumber: "MH-MMC-2016-48291",
+        experienceYears: "9 Years",
+        qualifications: "MBBS, MD (General Medicine)",
+        digitalSignatureUrl: "/images/signature-meera.svg",
+        consultationHours: "Mon–Sat · 9:30 AM – 6:30 PM",
+        bio: "Dedicated General Physician focused on preventive care, chronic condition management, and seamless telemedicine consultations.",
+        preferences: {
+          emailNotifications: true,
+          teleconsultAlerts: true,
+          twoFactorEnabled: true,
+          autoSignPrescriptions: true,
+        },
       },
+    }
+  );
+
+  // Remove old onboarding placeholder visit from newly registered patients so unconsulted EHR stays empty
+  await PatientRecord.updateMany(
+    { "medicalHistory.doctor": "VitaBridge Onboarding" },
+    {
+      $pull: { medicalHistory: { title: "Account Created", doctor: "VitaBridge Onboarding" } },
+      $set: { lastVisit: "No visits yet" },
+    }
+  );
+
+  // Seed accepted patient-doctor connections so Dr. Meera Sharma has authorized access to existing demo patients
+  const connCount = await Connection.countDocuments();
+  if (connCount === 0) {
+    await Connection.insertMany([
+      { patientCode: "P00123", patientName: "Ananya Verma", doctorName: "Dr. Meera Sharma", doctorEmail: "meera@vitabridge.in", status: "accepted" },
+      { patientCode: "P00124", patientName: "Neha Kapoor", doctorName: "Dr. Meera Sharma", doctorEmail: "meera@vitabridge.in", status: "accepted" },
+      { patientCode: "P00125", patientName: "Rohan Mehta", doctorName: "Dr. Meera Sharma", doctorEmail: "meera@vitabridge.in", status: "accepted" },
+      { patientCode: "P00126", patientName: "Diya Patel", doctorName: "Dr. Meera Sharma", doctorEmail: "meera@vitabridge.in", status: "accepted" },
+      { patientCode: "P00127", patientName: "Aditya Rao", doctorName: "Dr. Meera Sharma", doctorEmail: "meera@vitabridge.in", status: "accepted" },
+      { patientCode: "P00128", patientName: "Siddhant Angane", doctorName: "Dr. Meera Sharma", doctorEmail: "meera@vitabridge.in", status: "accepted" },
+      { patientCode: "P00126", patientName: "Diya Patel", doctorName: "Dr. Priya Nair", doctorEmail: "priya@vitabridge.in", status: "accepted" },
     ]);
   }
 }

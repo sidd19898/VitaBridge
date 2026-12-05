@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import {
   ClipboardPlus,
   Pill,
-  FlaskConical,
   AlertTriangle,
   Stethoscope,
   Activity,
@@ -10,22 +9,32 @@ import {
   Eye,
   Lock,
   Info,
+  FileText,
 } from "lucide-react";
 import { PortalLayout } from "../components/PortalLayout";
+import { PrescriptionPdfModal } from "../components/PrescriptionPdfModal";
 import { api } from "../services/api";
+import { useAuth } from "../context/AuthContext";
+import { buildPdfPayloadFromEhr } from "../utils/prescriptionPdfHelper";
 
 export function MyRecordsPage() {
+  const { user } = useAuth();
+  const patientCode = user?.patientCode || "P00128";
   const [record, setRecord] = useState(null);
+  const [fullPrescriptions, setFullPrescriptions] = useState([]);
+  const [doctors, setDoctors] = useState([]);
   const [activeTab, setActiveTab] = useState("history");
   const [selectedItem, setSelectedItem] = useState(null);
+  const [pdfRx, setPdfRx] = useState(null);
 
   useEffect(() => {
-    api.getRecordByCode("P00128").then((res) => setRecord(res.data)).catch(() => {});
-  }, []);
+    api.getRecordByCode(patientCode).then((res) => setRecord(res.data)).catch(() => {});
+    api.getPrescriptions("", "", patientCode).then((res) => setFullPrescriptions(res.data || [])).catch(() => {});
+    api.getDoctors().then((res) => setDoctors(res.data || [])).catch(() => {});
+  }, [patientCode]);
 
   const history = record?.medicalHistory || [];
   const prescriptions = record?.prescriptions || [];
-  const labReports = record?.labReports || [];
   const allergies = record?.allergies || [];
 
   return (
@@ -55,7 +64,7 @@ export function MyRecordsPage() {
       >
         {[
           {
-            count: history.length || 3,
+            count: history.length,
             label: "Medical History Records",
             icon: ClipboardPlus,
             bg: "#ecf8f9",
@@ -64,7 +73,7 @@ export function MyRecordsPage() {
             tab: "history",
           },
           {
-            count: prescriptions.length || 5,
+            count: prescriptions.length,
             label: "Prescriptions",
             icon: Pill,
             bg: "#f4f0ff",
@@ -73,16 +82,7 @@ export function MyRecordsPage() {
             tab: "prescriptions",
           },
           {
-            count: labReports.length || 2,
-            label: "Lab Reports",
-            icon: FlaskConical,
-            bg: "#eefaf5",
-            iconBg: "#d6f5e6",
-            color: "#16a34a",
-            tab: "labs",
-          },
-          {
-            count: allergies.length || 1,
+            count: allergies.length,
             label: "Allergy Record",
             icon: AlertTriangle,
             bg: "#fff6ed",
@@ -138,7 +138,6 @@ export function MyRecordsPage() {
         {[
           { id: "history", label: "Medical History", icon: Activity },
           { id: "prescriptions", label: "Prescriptions", icon: Pill },
-          { id: "labs", label: "Lab Reports", icon: FlaskConical },
           { id: "allergies", label: "Allergies", icon: AlertTriangle },
         ].map((t) => {
           const Icon = t.icon;
@@ -157,6 +156,11 @@ export function MyRecordsPage() {
 
       {/* Timeline Content */}
       <div style={{ display: "flex", flexDirection: "column", gap: "0.9rem", marginBottom: "1.15rem" }}>
+        {activeTab === "history" && history.length === 0 && (
+          <div className="vb-card" style={{ padding: "1.5rem", textAlign: "center", color: "#526a88" }}>
+            No medical history yet. Your records will be updated by your doctor after a consultation.
+          </div>
+        )}
         {activeTab === "history" &&
           history.map((entry, idx) => {
             const icons = [Stethoscope, Activity, HeartPulse];
@@ -208,6 +212,11 @@ export function MyRecordsPage() {
             );
           })}
 
+        {activeTab === "prescriptions" && prescriptions.length === 0 && (
+          <div className="vb-card" style={{ padding: "1.5rem", textAlign: "center", color: "#526a88" }}>
+            No prescriptions yet. Digital prescriptions from your doctor will appear here.
+          </div>
+        )}
         {activeTab === "prescriptions" &&
           prescriptions.map((rx, idx) => (
             <div
@@ -218,6 +227,8 @@ export function MyRecordsPage() {
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "space-between",
+                gap: "1rem",
+                flexWrap: "wrap",
               }}
             >
               <div>
@@ -226,53 +237,48 @@ export function MyRecordsPage() {
                   {rx.frequency} • Duration: {rx.duration} • {rx.doctor} ({rx.date})
                 </div>
               </div>
-              <button
-                type="button"
-                className="vb-btn-outline-rect"
-                onClick={() =>
-                  setSelectedItem({
-                    type: "Prescription",
-                    title: rx.medicine,
-                    doctor: rx.doctor,
-                    date: rx.date,
-                    summary: `Dosage: ${rx.dosage}, ${rx.frequency} for ${rx.duration}`,
-                  })
-                }
-              >
-                <Eye size={15} /> View Details
-              </button>
-            </div>
-          ))}
-
-        {activeTab === "labs" &&
-          labReports.map((lab, idx) => (
-            <div
-              key={idx}
-              className="vb-card"
-              style={{
-                padding: "1.1rem 1.35rem",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-              }}
-            >
-              <div>
-                <h3 style={{ fontSize: "1.05rem" }}>{lab.title}</h3>
-                <div style={{ fontSize: "0.86rem", color: "#526a88" }}>
-                  {lab.date} • Status: <strong>{lab.status}</strong>
-                </div>
-                <p style={{ fontSize: "0.9rem", color: "#274166", marginTop: 4 }}>{lab.summary}</p>
+              <div style={{ display: "flex", gap: "0.55rem", alignItems: "center" }}>
+                <button
+                  type="button"
+                  className="vb-btn-outline-rect"
+                  onClick={() =>
+                    setSelectedItem({
+                      type: "Prescription",
+                      title: rx.medicine,
+                      doctor: rx.doctor,
+                      date: rx.date,
+                      rawRx: rx,
+                      summary: `Dosage: ${rx.dosage}, ${rx.frequency} for ${rx.duration}`,
+                    })
+                  }
+                >
+                  <Eye size={15} /> View Details
+                </button>
+                <button
+                  type="button"
+                  className="vb-btn-primary-rect"
+                  onClick={() =>
+                    setPdfRx(
+                      buildPdfPayloadFromEhr({
+                        ehrRx: rx,
+                        record,
+                        fullPrescriptions,
+                        doctors,
+                      })
+                    )
+                  }
+                >
+                  <FileText size={15} /> Show PDF
+                </button>
               </div>
-              <button
-                type="button"
-                className="vb-btn-outline-rect"
-                onClick={() => setSelectedItem({ type: "Lab Report", ...lab })}
-              >
-                <Eye size={15} /> View Details
-              </button>
             </div>
           ))}
 
+        {activeTab === "allergies" && allergies.length === 0 && (
+          <div className="vb-card" style={{ padding: "1.5rem", textAlign: "center", color: "#526a88" }}>
+            No recorded allergies yet.
+          </div>
+        )}
         {activeTab === "allergies" &&
           allergies.map((al, idx) => (
             <div
@@ -356,16 +362,40 @@ export function MyRecordsPage() {
             <p style={{ color: "#274166", fontSize: "0.94rem", lineHeight: 1.55, marginBottom: "1.2rem" }}>
               {selectedItem.summary}
             </p>
-            <button
-              type="button"
-              className="vb-btn-primary-rect"
-              onClick={() => setSelectedItem(null)}
-            >
-              Close
-            </button>
+            <div style={{ display: "flex", gap: "0.65rem", justifyContent: "flex-end" }}>
+              {selectedItem.rawRx && (
+                <button
+                  type="button"
+                  className="vb-btn-outline-rect"
+                  onClick={() => {
+                    const target = selectedItem.rawRx;
+                    setSelectedItem(null);
+                    setPdfRx(
+                      buildPdfPayloadFromEhr({
+                        ehrRx: target,
+                        record,
+                        fullPrescriptions,
+                        doctors,
+                      })
+                    );
+                  }}
+                >
+                  <FileText size={15} /> Show PDF
+                </button>
+              )}
+              <button
+                type="button"
+                className="vb-btn-primary-rect"
+                onClick={() => setSelectedItem(null)}
+              >
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}
+
+      <PrescriptionPdfModal prescription={pdfRx} onClose={() => setPdfRx(null)} />
     </PortalLayout>
   );
 }

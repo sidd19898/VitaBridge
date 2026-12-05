@@ -1,0 +1,569 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { io } from "socket.io-client";
+import { api } from "../services/api";
+
+const ICE_SERVERS = [
+  { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
+];
+
+export function buildTeleconsultRoomId(patientCode = "P00128", doctorName = "Dr. Meera Sharma") {
+  const codePart = String(patientCode || "P00128").trim().toUpperCase();
+  const docPart = String(doctorName || "Dr. Meera Sharma")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+  return `room_${codePart}_${docPart}`;
+}
+
+export function formatCallDuration(seconds = 0) {
+  const mins = String(Math.floor(seconds / 60)).padStart(2, "0");
+  const secs = String(seconds % 60).padStart(2, "0");
+  return `${mins}:${secs}`;
+}
+
+/**
+ * Shared real-time Socket.io chat + WebRTC video/audio call hook
+ * used identically by both DoctorTelemedicinePage and patient TelemedicinePage.
+ */
+export function useTeleconsultRoom({
+  roomId,
+  patientCode,
+  doctorName,
+  userName,
+  role,
+  initialMode = "video",
+}) {
+  const socketRef = useRef(null);
+  const pcRef = useRef(null);
+  const localStreamRef = useRef(null);
+  const remoteStreamRef = useRef(null);
+  const pendingIceRef = useRef([]);
+  const pendingOfferRef = useRef(null);
+  const typingTimeoutRef = useRef(null);
+  const callStateRef = useRef("idle");
+  const callModeRef = useRef("video");
+
+  const localVideoRef = useRef(null);
+  const remoteVideoRef = useRef(null);
+  const remoteAudioRef = useRef(null);
+
+  const [socketConnected, setSocketConnected] = useState(false);
+  const [sessionMode, setSessionMode] = useState(initialMode === "chat" ? "chat" : "video");
+  const [messages, setMessages] = useState([]);
+  const [peers, setPeers] = useState([]);
+  const [typingUser, setTypingUser] = useState("");
+  const [callState, setCallState] = useState("idle"); // "idle" | "calling" | "incoming" | "connected"
+  const [callMode, setCallMode] = useState("video"); // "video" | "audio"
+  const [incomingCall, setIncomingCall] = useState(null);
+  const [muted, setMuted] = useState(false);
+  const [cameraOff, setCameraOff] = useState(false);
+  const [speakerMuted, setSpeakerMuted] = useState(false);
+  const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
+  const [hasLocalVideo, setHasLocalVideo] = useState(false);
+  const [mediaNotice, setMediaNotice] = useState("");
+  const [callSeconds, setCallSeconds] = useState(0);
+
+  callStateRef.current = callState;
+  callModeRef.current = callMode;
+
+  const bindVideoAndAudioStreams = useCallback(() => {
+    if (localVideoRef.current) {
+      localVideoRef.current.srcObject = localStreamRef.current || null;
+      localVideoRef.current.play?.().catch(() => {});
+    }
+    if (remoteVideoRef.current) {
+      remoteVideoRef.current.srcObject = remoteStreamRef.current || null;
+      remoteVideoRef.current.play?.().catch(() => {});
+    }
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.srcObject = remoteStreamRef.current || null;
+      remoteAudioRef.current.muted = speakerMuted;
+      remoteAudioRef.current.play?.().catch(() => {});
+    }
+  }, [speakerMuted]);
+
+  const cleanupPeerConnection = useCallback(() => {
+    if (pcRef.current) {
+      try {
+        pcRef.current.onicecandidate = null;
+        pcRef.current.ontrack = null;
+        pcRef.current.onconnectionstatechange = null;
+        pcRef.current.close();
+      } catch {
+        // Ignore close errors
+      }
+      pcRef.current = null;
+    }
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((t) => t.stop());
+      localStreamRef.current = null;
+    }
+    if (remoteStreamRef.current) {
+      remoteStreamRef.current.getTracks().forEach((t) => t.stop());
+      remoteStreamRef.current = null;
+    }
+    pendingIceRef.current = [];
+    pendingOfferRef.current = null;
+    setHasRemoteVideo(false);
+    setHasLocalVideo(false);
+    setCallState("idle");
+    setIncomingCall(null);
+    setCallSeconds(0);
+    setMuted(false);
+    setCameraOff(false);
+    bindVideoAndAudioStreams();
+  }, [bindVideoAndAudioStreams]);
+
+  async function acquireMedia(requestedMode = "video") {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setMediaNotice("Browser camera/mic API requires HTTPS or localhost.");
+      return null;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: requestedMode === "video" ? { facingMode: "user" } : false,
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      setMediaNotice("");
+      setHasLocalVideo(stream.getVideoTracks().length > 0);
+      setCameraOff(requestedMode !== "video");
+      return stream;
+    } catch {
+      if (requestedMode === "video") {
+        try {
+          const audioOnly = await navigator.mediaDevices.getUserMedia({
+            audio: { echoCancellation: true, noiseSuppression: true },
+          });
+          setMediaNotice("Camera busy or unavailable — connected with microphone audio.");
+          setHasLocalVideo(false);
+          setCameraOff(true);
+          return audioOnly;
+        } catch {
+          // Fall through
+        }
+      }
+      setMediaNotice("No camera/mic permission — receiving remote media only.");
+      setHasLocalVideo(false);
+      setCameraOff(true);
+      return null;
+    }
+  }
+
+  function createPeerConnection(targetRoomId) {
+    if (pcRef.current) {
+      try {
+        pcRef.current.onicecandidate = null;
+        pcRef.current.ontrack = null;
+        pcRef.current.onconnectionstatechange = null;
+        pcRef.current.close();
+      } catch {
+        // Ignore close errors
+      }
+    }
+
+    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const remoteStream = new MediaStream();
+    remoteStreamRef.current = remoteStream;
+
+    pc.ontrack = (event) => {
+      if (event.streams?.length) {
+        event.streams[0].getTracks().forEach((track) => {
+          if (!remoteStream.getTracks().some((t) => t.id === track.id)) {
+            remoteStream.addTrack(track);
+          }
+        });
+      } else if (event.track) {
+        if (!remoteStream.getTracks().some((t) => t.id === event.track.id)) {
+          remoteStream.addTrack(event.track);
+        }
+      }
+      if (remoteStream.getVideoTracks().length > 0) {
+        setHasRemoteVideo(true);
+      }
+      bindVideoAndAudioStreams();
+    };
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate && socketRef.current) {
+        socketRef.current.emit("webrtc-ice-candidate", {
+          roomId: targetRoomId,
+          candidate: event.candidate,
+        });
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === "connected") {
+        setCallState("connected");
+      } else if (pc.connectionState === "failed" || pc.connectionState === "closed") {
+        cleanupPeerConnection();
+      }
+    };
+
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((track) => {
+        pc.addTrack(track, localStreamRef.current);
+      });
+    } else {
+      pc.addTransceiver("video", { direction: "recvonly" });
+      pc.addTransceiver("audio", { direction: "recvonly" });
+    }
+
+    pcRef.current = pc;
+    bindVideoAndAudioStreams();
+    return pc;
+  }
+
+  const sendFreshOffer = useCallback(async (targetRoomId, targetMode) => {
+    if (!targetRoomId || !socketRef.current) return;
+    if (!localStreamRef.current) {
+      localStreamRef.current = await acquireMedia(targetMode);
+    }
+    const pc = createPeerConnection(targetRoomId);
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    socketRef.current.emit("webrtc-offer", {
+      roomId: targetRoomId,
+      offer,
+      callerName: userName,
+      callMode: targetMode,
+    });
+  }, [userName]);
+
+  const answerOffer = useCallback(async (targetRoomId, offer, mode) => {
+    if (!targetRoomId || !socketRef.current || !offer) return;
+    if (!localStreamRef.current) {
+      localStreamRef.current = await acquireMedia(mode || "video");
+    }
+    const pc = createPeerConnection(targetRoomId);
+    await pc.setRemoteDescription(new RTCSessionDescription(offer));
+
+    for (const candidate of pendingIceRef.current) {
+      await pc.addIceCandidate(new RTCIceCandidate(candidate));
+    }
+    pendingIceRef.current = [];
+
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+
+    socketRef.current.emit("webrtc-answer", { roomId: targetRoomId, answer });
+    setIncomingCall(null);
+    pendingOfferRef.current = null;
+    setCallState("connected");
+    bindVideoAndAudioStreams();
+  }, [bindVideoAndAudioStreams]);
+
+  // Re-bind video/audio refs after DOM updates
+  useEffect(() => {
+    bindVideoAndAudioStreams();
+  }, [callState, hasLocalVideo, hasRemoteVideo, speakerMuted, bindVideoAndAudioStreams]);
+
+  // Call duration timer
+  useEffect(() => {
+    if (callState !== "connected") return;
+    const timer = setInterval(() => {
+      setCallSeconds((s) => s + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [callState]);
+
+  // Initialize Socket.io client (polling-first upgrades cleanly to WSS through HTTPS Vite proxy)
+  useEffect(() => {
+    if (!roomId) return;
+
+    const socket = io({
+      transports: ["polling", "websocket"],
+    });
+    socketRef.current = socket;
+
+    socket.on("connect", () => {
+      setSocketConnected(true);
+      socket.emit("join-room", {
+        roomId,
+        userName,
+        role,
+        preferredMode: initialMode === "chat" ? "chat" : "video",
+      });
+    });
+
+    socket.on("session-mode", ({ mode }) => {
+      if (mode !== "video" && mode !== "chat") return;
+      setSessionMode(mode);
+      if (mode === "chat") {
+        cleanupPeerConnection();
+      }
+    });
+
+    socket.on("disconnect", () => {
+      setSocketConnected(false);
+    });
+
+    socket.on("room-peers", (peerList) => {
+      setPeers(Array.isArray(peerList) ? peerList : []);
+    });
+
+    socket.on("chat-message", (msg) => {
+      setMessages((prev) => {
+        if (msg._id && prev.some((m) => m._id === msg._id)) return prev;
+        return [...prev, msg];
+      });
+    });
+
+    socket.on("peer-typing", ({ senderName, isTyping }) => {
+      setTypingUser(isTyping ? senderName || "Peer" : "");
+    });
+
+    // If we are already calling and peer just joined/reconnected, re-send fresh WebRTC offer
+    socket.on("renegotiate-request", () => {
+      if (callStateRef.current === "calling" || callStateRef.current === "connected") {
+        sendFreshOffer(roomId, callModeRef.current);
+      }
+    });
+
+    socket.on("webrtc-offer", async ({ offer, callerName, callerRole, callMode: incomingMode }) => {
+      if (!offer) return;
+      pendingOfferRef.current = offer;
+      setCallMode(incomingMode || "video");
+
+      // Glare resolution & auto-connect:
+      // 1) If peer is already waiting in "calling" AND role === "patient" (polite), auto-answer doctor's offer immediately!
+      // 2) If already "connected" (renegotiation after late-join/track refresh), auto-answer cleanly.
+      if (
+        callStateRef.current === "connected" ||
+        (callStateRef.current === "calling" && (role === "patient" || callerRole === "doctor"))
+      ) {
+        try {
+          await answerOffer(roomId, offer, incomingMode || "video");
+        } catch (err) {
+          setMediaNotice(err.message || "Could not answer incoming call.");
+        }
+        return;
+      }
+
+      // If doctor was calling simultaneously, doctor remains offerer and patient answers doctor's offer
+      if (callStateRef.current === "calling" && role === "doctor") {
+        await sendFreshOffer(roomId, callModeRef.current);
+        return;
+      }
+
+      setIncomingCall({
+        callerName: callerName || "Remote Participant",
+        callMode: incomingMode || "video",
+      });
+      setCallState("incoming");
+    });
+
+    socket.on("webrtc-answer", async ({ answer }) => {
+      try {
+        if (pcRef.current && answer) {
+          await pcRef.current.setRemoteDescription(new RTCSessionDescription(answer));
+          for (const candidate of pendingIceRef.current) {
+            await pcRef.current.addIceCandidate(new RTCIceCandidate(candidate));
+          }
+          pendingIceRef.current = [];
+          setCallState("connected");
+          bindVideoAndAudioStreams();
+        }
+      } catch (err) {
+        setMediaNotice(err.message || "Could not finalize call handshake.");
+      }
+    });
+
+    socket.on("webrtc-ice-candidate", async ({ candidate }) => {
+      try {
+        if (!candidate) return;
+        if (pcRef.current?.remoteDescription) {
+          await pcRef.current.addIceCandidate(new RTCIceCandidate(candidate));
+        } else {
+          pendingIceRef.current.push(candidate);
+        }
+      } catch {
+        // Ignore stale ICE candidates
+      }
+    });
+
+    socket.on("call-rejected", () => {
+      cleanupPeerConnection();
+      setMediaNotice("Call declined by participant.");
+    });
+
+    socket.on("call-ended", () => {
+      cleanupPeerConnection();
+    });
+
+    api
+      .getTeleconsultMessages(roomId)
+      .then((res) => {
+        setMessages(res.data || []);
+      })
+      .catch(() => {});
+
+    return () => {
+      socket.emit("leave-room", { roomId });
+      socket.disconnect();
+      socketRef.current = null;
+      setSocketConnected(false);
+      cleanupPeerConnection();
+    };
+  }, [roomId, userName, role, cleanupPeerConnection, sendFreshOffer, answerOffer, bindVideoAndAudioStreams]);
+
+  async function startCall(requestedMode = "video") {
+    if (!roomId || !socketRef.current) return;
+    // Unlock audio element playback immediately on user gesture
+    remoteAudioRef.current?.play?.().catch(() => {});
+
+    // If an incoming offer is already waiting, answer it directly instead of resetting!
+    if (callStateRef.current === "incoming" && pendingOfferRef.current) {
+      await acceptIncomingCall();
+      return;
+    }
+
+    cleanupPeerConnection();
+    setCallMode(requestedMode);
+    setCallState("calling");
+    await sendFreshOffer(roomId, requestedMode);
+  }
+
+  async function acceptIncomingCall() {
+    if (!roomId || !socketRef.current || !pendingOfferRef.current) return;
+    remoteAudioRef.current?.play?.().catch(() => {});
+    await answerOffer(roomId, pendingOfferRef.current, incomingCall?.callMode || "video");
+  }
+
+  function rejectIncomingCall() {
+    socketRef.current?.emit("call-reject", { roomId });
+    cleanupPeerConnection();
+  }
+
+  function endCall() {
+    socketRef.current?.emit("call-end", { roomId });
+    cleanupPeerConnection();
+  }
+
+  function toggleMute() {
+    setMuted((prev) => {
+      const next = !prev;
+      if (localStreamRef.current) {
+        localStreamRef.current.getAudioTracks().forEach((track) => {
+          track.enabled = !next;
+        });
+      }
+      return next;
+    });
+  }
+
+  function toggleCamera() {
+    setCameraOff((prev) => {
+      const next = !prev;
+      if (localStreamRef.current) {
+        localStreamRef.current.getVideoTracks().forEach((track) => {
+          track.enabled = !next;
+        });
+      }
+      return next;
+    });
+  }
+
+  function toggleSpeaker() {
+    setSpeakerMuted((prev) => {
+      const next = !prev;
+      if (remoteAudioRef.current) {
+        remoteAudioRef.current.muted = next;
+      }
+      return next;
+    });
+  }
+
+  async function sendMessage(text) {
+    const clean = String(text || "").trim();
+    if (!clean || !roomId) return;
+    if (socketRef.current?.connected) {
+      socketRef.current.emit("chat-message", {
+        roomId,
+        patientCode,
+        doctorName,
+        senderRole: role,
+        senderName: userName,
+        text: clean,
+      });
+      socketRef.current.emit("typing", { roomId, senderName: userName, isTyping: false });
+    } else {
+      const res = await api.sendTeleconsultMessage({
+        roomId,
+        patientCode,
+        doctorName,
+        senderRole: role,
+        senderName: userName,
+        text: clean,
+      });
+      if (res?.data) {
+        setMessages((prev) => [...prev, res.data]);
+      }
+    }
+  }
+
+  function notifyTyping() {
+    if (!socketRef.current?.connected || !roomId) return;
+    socketRef.current.emit("typing", { roomId, senderName: userName, isTyping: true });
+    if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+    typingTimeoutRef.current = setTimeout(() => {
+      socketRef.current?.emit("typing", { roomId, senderName: userName, isTyping: false });
+    }, 1500);
+  }
+
+  useEffect(() => {
+    const normalized = initialMode === "chat" ? "chat" : "video";
+    setSessionMode(normalized);
+    if (role === "patient" && roomId && socketRef.current?.connected) {
+      socketRef.current.emit("session-mode", { roomId, mode: normalized });
+    }
+  }, [initialMode, role, roomId]);
+
+  function changeSessionMode(mode) {
+    const next = mode === "chat" ? "chat" : "video";
+    setSessionMode(next);
+    if (next === "chat") {
+      endCall();
+    }
+    if (roomId && socketRef.current?.connected) {
+      socketRef.current.emit("session-mode", { roomId, mode: next });
+    }
+  }
+
+  const peerOnline = peers.some((p) => p.role !== role);
+
+  return {
+    socketConnected,
+    sessionMode,
+    changeSessionMode,
+    messages,
+    peers,
+    peerOnline,
+    typingUser,
+    callState,
+    callMode,
+    incomingCall,
+    muted,
+    cameraOff,
+    speakerMuted,
+    hasLocalVideo,
+    hasRemoteVideo,
+    mediaNotice,
+    callSeconds,
+    localVideoRef,
+    remoteVideoRef,
+    remoteAudioRef,
+    startCall,
+    acceptIncomingCall,
+    rejectIncomingCall,
+    endCall,
+    toggleMute,
+    toggleCamera,
+    toggleSpeaker,
+    sendMessage,
+    notifyTyping,
+  };
+}

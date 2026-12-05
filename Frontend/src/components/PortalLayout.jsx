@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import {
   Home,
@@ -8,15 +8,19 @@ import {
   Sparkles,
   FolderOpen,
   FileText,
+  ClipboardList,
   Bell,
   ChevronDown,
   Headphones,
-  LayoutGrid,
   LogOut,
-  ArrowLeftRight,
+  User,
+  Settings,
+  Menu,
+  X,
 } from "lucide-react";
 import { BrandLogo } from "./BrandLogo";
 import { useAuth } from "../context/AuthContext";
+import { getAuthToken } from "../utils/sessionStore";
 
 const PATIENT_NAV = [
   { to: "/patient/dashboard", label: "Dashboard", icon: Home },
@@ -27,93 +31,149 @@ const PATIENT_NAV = [
 ];
 
 const DOCTOR_NAV = [
-  { to: "/doctor/consultations", label: "Consultations", icon: Video },
+  { to: "/doctor/consultations", label: "Consultations", icon: ClipboardList },
+  { to: "/doctor/telemedicine", label: "Telemedicine", icon: Video },
   { to: "/doctor/patient-records", label: "Patient Records", icon: FolderOpen },
   { to: "/doctor/e-prescriptions", label: "E-Prescriptions", icon: FileText },
 ];
 
 export function PortalLayout({ mode = "patient", children }) {
-  const { user, switchRole, signOut } = useAuth();
+  const { user, signOut } = useAuth();
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [supportModal, setSupportModal] = useState(false);
 
-  const navItems = mode === "doctor" ? DOCTOR_NAV : PATIENT_NAV;
-  const initials = mode === "doctor" ? "MS" : "SA";
-  const displayName = mode === "doctor" ? "Dr. Meera Sharma" : user?.name || "Siddhant Angane";
+  const hasToken = Boolean(getAuthToken());
+  const userRoles = Array.isArray(user?.roles) && user.roles.length
+    ? user.roles
+    : user?.role
+    ? [user.role]
+    : [];
+  const isDoctorAccount = userRoles.includes("doctor") && !userRoles.includes("patient");
+  const isPatientAccount = userRoles.includes("patient") && !userRoles.includes("doctor");
 
-  function handleRoleToggle(targetRole) {
+  // Prevent authenticated sessions from landing on the wrong portal & showing mismatched header/profile data
+  useEffect(() => {
+    if (!hasToken) return;
+    if (mode === "patient" && isDoctorAccount) {
+      navigate("/doctor/consultations", { replace: true });
+    } else if (mode === "doctor" && isPatientAccount) {
+      navigate("/patient/dashboard", { replace: true });
+    }
+  }, [hasToken, mode, isDoctorAccount, isPatientAccount, navigate]);
+
+  const wrongPortal =
+    hasToken &&
+    ((mode === "patient" && isDoctorAccount) || (mode === "doctor" && isPatientAccount));
+
+  const navItems = mode === "doctor" ? DOCTOR_NAV : PATIENT_NAV;
+  const displayName = mode === "doctor"
+    ? (userRoles.includes("doctor") ? user?.name : "Dr. Meera Sharma")
+    : (userRoles.includes("patient") ? user?.name : "Siddhant Angane");
+  const initials = displayName
+    .replace(/^Dr\.\s*/i, "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join("") || (mode === "doctor" ? "MS" : "SA");
+  const avatarSrc =
+    (mode === "doctor" ? userRoles.includes("doctor") : userRoles.includes("patient"))
+      ? user?.profilePhoto?.url ||
+        (typeof user?.profilePhoto === "string" ? user.profilePhoto : "")
+      : "";
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [avatarSrc]);
+
+  if (wrongPortal) {
+    return null;
+  }
+
+  const profileRoute = mode === "doctor" ? "/doctor/profile" : "/patient/profile";
+  const settingsRoute = mode === "doctor" ? "/doctor/settings" : "/patient/settings";
+
+  function handleLogout() {
     setMenuOpen(false);
-    switchRole(targetRole);
-    navigate(targetRole === "doctor" ? "/doctor/consultations" : "/patient/dashboard");
+    setDrawerOpen(false);
+    signOut();
+    navigate("/login");
   }
 
   return (
     <div className="vb-portal-shell">
       <header className="vb-portal-topbar">
-        <div style={{ display: "flex", alignItems: "center", gap: "1.25rem" }}>
-          <Link to="/">
-            <BrandLogo size={32} />
+        {/* Left Section: Brand Logo & Wordmark */}
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexShrink: 0, whiteSpace: "nowrap" }}>
+          <Link to="/" style={{ display: "inline-flex", alignItems: "center", flexShrink: 0 }}>
+            <BrandLogo size={28} />
           </Link>
           {mode === "doctor" && (
             <span
               style={{
-                borderLeft: "1px solid #d5e2ee",
-                paddingLeft: "1.1rem",
-                color: "#2b4670",
-                fontSize: "0.92rem",
-                fontWeight: 500,
+                background: "#e6f7f5",
+                color: "#0d9488",
+                border: "1px solid #b5ebe5",
+                fontWeight: 700,
+                fontSize: "11px",
+                padding: "3px 8px",
+                borderRadius: "9999px",
+                whiteSpace: "nowrap",
+                flexShrink: 0,
               }}
             >
-              A Bridge between patients and doctors
+              Doctor
             </span>
           )}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "0.9rem", position: "relative" }}>
-          <Link
-            to="/overview"
-            className="vb-btn-outline-rect"
-            style={{ fontSize: "0.8rem", padding: "0.42rem 0.8rem" }}
-            title="View Patient & Doctor side-by-side overview"
-          >
-            <LayoutGrid size={15} /> Dual View
-          </Link>
+        {/* Center Section: Primary Links Only */}
+        <nav className="vb-topnav-list" aria-label="Primary navigation">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                className={({ isActive }) =>
+                  `vb-topnav-item${isActive ? " active" : ""}`
+                }
+              >
+                <Icon size={16} />
+                <span>{item.label}</span>
+              </NavLink>
+            );
+          })}
+        </nav>
 
-          <button
-            type="button"
-            onClick={() =>
-              handleRoleToggle(mode === "doctor" ? "patient" : "doctor")
-            }
-            className="vb-btn-outline-rect"
-            style={{ fontSize: "0.8rem", padding: "0.42rem 0.8rem" }}
-          >
-            <ArrowLeftRight size={14} />
-            {mode === "doctor" ? "Patient View" : "Doctor View"}
-          </button>
-
+        {/* Right Section: Bell, Profile Dropdown & Mobile Hamburger */}
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", flexShrink: 0, position: "relative" }}>
           <button
             type="button"
             aria-label="Notifications"
             style={{
               position: "relative",
-              width: 38,
-              height: 38,
+              width: 36,
+              height: 36,
               borderRadius: "50%",
-              border: "1px solid #dce8f2",
-              background: "#f7fbfe",
+              border: "1px solid #e2e8f0",
+              background: "#f8fafc",
               display: "grid",
               placeItems: "center",
               cursor: "pointer",
               color: "#0C2454",
+              flexShrink: 0,
             }}
           >
-            <Bell size={18} />
+            <Bell size={17} />
             <span
               style={{
                 position: "absolute",
-                top: 7,
-                right: 8,
+                top: 6,
+                right: 7,
                 width: 8,
                 height: 8,
                 borderRadius: "50%",
@@ -126,62 +186,95 @@ export function PortalLayout({ mode = "patient", children }) {
             type="button"
             onClick={() => setMenuOpen((prev) => !prev)}
             style={{
-              display: "flex",
+              display: "inline-flex",
               alignItems: "center",
-              gap: "0.55rem",
-              border: "none",
-              background: "transparent",
+              gap: "8px",
+              border: "1px solid #e2e8f0",
+              background: "#ffffff",
+              borderRadius: "9999px",
+              padding: "3px 10px 3px 4px",
               cursor: "pointer",
+              whiteSpace: "nowrap",
+              flexShrink: 0,
             }}
           >
+            {avatarSrc && !imgFailed ? (
+              <img
+                src={avatarSrc}
+                alt={displayName}
+                onError={() => setImgFailed(true)}
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: "50%",
+                  objectFit: "cover",
+                  objectPosition: "top center",
+                  flexShrink: 0,
+                  border: "1px solid #cbd5e1",
+                }}
+              />
+            ) : (
+              <span
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: "50%",
+                  background: "#0d9488",
+                  color: "#ffffff",
+                  fontWeight: 700,
+                  fontSize: "12px",
+                  display: "grid",
+                  placeItems: "center",
+                  flexShrink: 0,
+                }}
+              >
+                {initials}
+              </span>
+            )}
             <span
-              style={{
-                width: 34,
-                height: 34,
-                borderRadius: "50%",
-                background: "#0b848c",
-                color: "#ffffff",
-                fontWeight: 700,
-                fontSize: "0.82rem",
-                display: "grid",
-                placeItems: "center",
-              }}
+              className="vb-profile-name"
+              style={{ fontWeight: 600, fontSize: "13px", color: "#0C2454", whiteSpace: "nowrap" }}
             >
-              {initials}
-            </span>
-            <span style={{ fontWeight: 600, fontSize: "0.9rem", color: "#0C2454" }}>
               {displayName}
             </span>
-            <ChevronDown size={15} color="#4a6382" />
+            <ChevronDown size={14} color="#64748b" />
           </button>
 
+          <button
+            type="button"
+            className="vb-hamburger-btn"
+            aria-label="Open navigation menu"
+            onClick={() => {
+              setMenuOpen(false);
+              setDrawerOpen((prev) => !prev);
+            }}
+          >
+            {drawerOpen ? <X size={19} /> : <Menu size={19} />}
+          </button>
+
+          {/* Profile Dropdown: Profile, Settings, Need Help?, Logout */}
           {menuOpen && (
             <div
               className="vb-card"
               style={{
                 position: "absolute",
-                top: "120%",
+                top: "calc(100% + 8px)",
                 right: 0,
-                width: 210,
-                padding: "0.5rem",
-                zIndex: 50,
+                width: 220,
+                padding: "0.45rem",
+                zIndex: 70,
               }}
             >
               <button
                 type="button"
                 className="vb-nav-item"
                 style={{ width: "100%", border: "none", background: "transparent", cursor: "pointer" }}
-                onClick={() => handleRoleToggle("patient")}
+                onClick={() => {
+                  setMenuOpen(false);
+                  navigate(profileRoute);
+                }}
               >
-                <Home size={16} /> Patient Portal
-              </button>
-              <button
-                type="button"
-                className="vb-nav-item"
-                style={{ width: "100%", border: "none", background: "transparent", cursor: "pointer" }}
-                onClick={() => handleRoleToggle("doctor")}
-              >
-                <Video size={16} /> Doctor Portal
+                <User size={16} /> Profile
               </button>
               <button
                 type="button"
@@ -189,12 +282,23 @@ export function PortalLayout({ mode = "patient", children }) {
                 style={{ width: "100%", border: "none", background: "transparent", cursor: "pointer" }}
                 onClick={() => {
                   setMenuOpen(false);
-                  navigate("/overview");
+                  navigate(settingsRoute);
                 }}
               >
-                <LayoutGrid size={16} /> Dual Overview
+                <Settings size={16} /> Settings
               </button>
-              <hr style={{ border: "none", borderTop: "1px solid #e7eff6", margin: "0.35rem 0" }} />
+              <button
+                type="button"
+                className="vb-nav-item"
+                style={{ width: "100%", border: "none", background: "transparent", cursor: "pointer" }}
+                onClick={() => {
+                  setMenuOpen(false);
+                  setSupportModal(true);
+                }}
+              >
+                <Headphones size={16} /> Need Help?
+              </button>
+              <hr style={{ border: "none", borderTop: "1px solid #e2e8f0", margin: "0.35rem 0" }} />
               <button
                 type="button"
                 className="vb-nav-item"
@@ -205,74 +309,97 @@ export function PortalLayout({ mode = "patient", children }) {
                   cursor: "pointer",
                   color: "#dc2626",
                 }}
-                onClick={() => {
-                  signOut();
-                  navigate("/login");
-                }}
+                onClick={handleLogout}
               >
-                <LogOut size={16} /> Sign Out
+                <LogOut size={16} /> Logout
               </button>
             </div>
           )}
         </div>
       </header>
 
+      {/* Responsive Hamburger Drawer (<1100px) */}
+      {drawerOpen && (
+        <>
+          <div
+            style={{
+              position: "fixed",
+              inset: "64px 0 0 0",
+              background: "rgba(15, 23, 42, 0.28)",
+              zIndex: 55,
+            }}
+            onClick={() => setDrawerOpen(false)}
+          />
+          <aside className="vb-mobile-drawer" aria-label="Mobile navigation drawer">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              return (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  onClick={() => setDrawerOpen(false)}
+                  className={({ isActive }) =>
+                    `vb-nav-item${isActive ? " active" : ""}`
+                  }
+                >
+                  <Icon size={18} />
+                  <span>{item.label}</span>
+                </NavLink>
+              );
+            })}
+
+            <hr style={{ border: "none", borderTop: "1px solid #e2e8f0", margin: "0.35rem 0" }} />
+
+            <button
+              type="button"
+              className="vb-nav-item"
+              style={{ width: "100%", border: "none", background: "transparent", cursor: "pointer" }}
+              onClick={() => {
+                setDrawerOpen(false);
+                navigate(profileRoute);
+              }}
+            >
+              <User size={18} />
+              <span>Profile</span>
+            </button>
+            <button
+              type="button"
+              className="vb-nav-item"
+              style={{ width: "100%", border: "none", background: "transparent", cursor: "pointer" }}
+              onClick={() => {
+                setDrawerOpen(false);
+                navigate(settingsRoute);
+              }}
+            >
+              <Settings size={18} />
+              <span>Settings</span>
+            </button>
+            <button
+              type="button"
+              className="vb-nav-item"
+              style={{ width: "100%", border: "none", background: "transparent", cursor: "pointer" }}
+              onClick={() => {
+                setDrawerOpen(false);
+                setSupportModal(true);
+              }}
+            >
+              <Headphones size={18} />
+              <span>Need Help?</span>
+            </button>
+            <button
+              type="button"
+              className="vb-nav-item"
+              style={{ width: "100%", border: "none", background: "transparent", cursor: "pointer", color: "#dc2626" }}
+              onClick={handleLogout}
+            >
+              <LogOut size={18} />
+              <span>Logout</span>
+            </button>
+          </aside>
+        </>
+      )}
+
       <div className="vb-portal-body">
-        <aside className="vb-sidebar">
-          <div>
-            {mode === "doctor" && (
-              <div className="vb-sidebar-doctor-header">DOCTOR VIEW</div>
-            )}
-            <nav className="vb-nav-list">
-              {navItems.map((item) => {
-                const Icon = item.icon;
-                return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    className={({ isActive }) =>
-                      `vb-nav-item${isActive ? " active" : ""}`
-                    }
-                  >
-                    <Icon size={18} />
-                    <span>{item.label}</span>
-                  </NavLink>
-                );
-              })}
-            </nav>
-          </div>
-
-          {mode === "patient" && (
-            <div className="vb-help-box">
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: "0.45rem",
-                  marginBottom: "0.35rem",
-                  fontWeight: 700,
-                  color: "#0C2454",
-                }}
-              >
-                <Headphones size={18} color="#0b848c" />
-                <span>Need Help?</span>
-              </div>
-              <p style={{ fontSize: "0.8rem", color: "#4e6785", marginBottom: "0.75rem" }}>
-                Our support team is here for you.
-              </p>
-              <button
-                type="button"
-                className="vb-btn-primary-rect"
-                style={{ width: "100%" }}
-                onClick={() => setSupportModal(true)}
-              >
-                Contact Support
-              </button>
-            </div>
-          )}
-        </aside>
-
         <main className="vb-main-panel">{children}</main>
       </div>
 

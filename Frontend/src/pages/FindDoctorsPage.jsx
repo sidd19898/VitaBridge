@@ -27,6 +27,7 @@ export function FindDoctorsPage() {
   const [selectedDoctor, setSelectedDoctor] = useState(null);
   const [bookingDoc, setBookingDoc] = useState(null);
   const [bookingSlot, setBookingSlot] = useState("11:00 AM – 11:30 AM");
+  const [bookingMode, setBookingMode] = useState("Video Consultation");
   const [bookingSuccess, setBookingSuccess] = useState("");
 
   async function fetchDoctors(overrides = {}) {
@@ -53,19 +54,23 @@ export function FindDoctorsPage() {
     e.preventDefault();
     if (!bookingDoc) return;
     await api.createAppointment({
+      patientCode: user?.patientCode || "P00128",
       patientName: user?.name || "Siddhant Angane",
       doctorName: bookingDoc.name,
+      doctorEmail: bookingDoc.email || "",
       doctorSpecialty: bookingDoc.specialty,
       doctorRating: bookingDoc.rating,
       doctorReviews: bookingDoc.reviewsLabel,
       avatarId: bookingDoc.avatarId,
       dateLabel: "Mar 12, 2025",
       timeSlot: bookingSlot,
-      mode: "Video Consultation",
+      mode: bookingMode,
     });
-    setBookingSuccess(`Appointment confirmed with ${bookingDoc.name} at ${bookingSlot}`);
+    setBookingSuccess(
+      `${bookingMode} request sent to ${bookingDoc.name} for ${bookingSlot} (Pending doctor approval)`
+    );
     setBookingDoc(null);
-    setTimeout(() => setBookingSuccess(""), 4000);
+    setTimeout(() => setBookingSuccess(""), 5000);
   }
 
   const activePinDoc = selectedDoctor || doctors[0];
@@ -285,7 +290,7 @@ export function FindDoctorsPage() {
       )}
 
       {/* Map + Doctors Split View */}
-      <div style={{ display: "grid", gridTemplateColumns: "0.88fr 1.45fr", gap: "1.15rem" }}>
+      <div className="vb-split-find-docs">
         {/* Left Interactive Map Panel */}
         <div
           className="vb-card"
@@ -529,19 +534,50 @@ export function FindDoctorsPage() {
                 padding: "0.65rem 0.85rem",
                 borderRadius: 10,
                 border: "1px solid #cbdbe8",
-                marginBottom: "1.1rem",
+                marginBottom: "0.95rem",
               }}
             >
               <option>11:00 AM – 11:30 AM</option>
               <option>4:00 PM – 4:30 PM</option>
               <option>6:30 PM – 7:00 PM</option>
             </select>
+
+            <label style={{ display: "block", fontSize: "0.85rem", fontWeight: 600, marginBottom: 6 }}>
+              Select Session Type
+            </label>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.6rem", marginBottom: "1.1rem" }}>
+              {[
+                { value: "Video Consultation", label: "Video Call" },
+                { value: "Chat Consultation", label: "Chat Session" },
+              ].map((opt) => {
+                const active = bookingMode === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setBookingMode(opt.value)}
+                    style={{
+                      padding: "0.6rem 0.75rem",
+                      borderRadius: 10,
+                      border: active ? "1.5px solid #0a8d86" : "1px solid #cbdbe8",
+                      background: active ? "#e5f6f4" : "#ffffff",
+                      color: active ? "#07635e" : "#334155",
+                      fontWeight: active ? 700 : 500,
+                      fontSize: "0.86rem",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
             <div style={{ display: "flex", gap: "0.75rem", justifyContent: "flex-end" }}>
               <button type="button" className="vb-btn-outline-rect" onClick={() => setBookingDoc(null)}>
                 Cancel
               </button>
               <button type="submit" className="vb-btn-primary-rect">
-                Confirm Booking
+                Send Request
               </button>
             </div>
           </form>

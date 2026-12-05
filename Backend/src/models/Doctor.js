@@ -19,6 +19,24 @@ const doctorSchema = new mongoose.Schema(
       y: { type: Number, default: 50 },
     },
     avatarId: { type: String, default: "meera" },
+    email: { type: String, default: "meera.sharma@vitabridge.in" },
+    phone: { type: String, default: "+91 98201 11223" },
+    licenseNumber: { type: String, default: "MH-MMC-2016-48291" },
+    experienceYears: { type: String, default: "9 Years" },
+    qualifications: { type: String, default: "MBBS, MD (General Medicine)" },
+    digitalSignatureUrl: { type: String, default: "/images/signature-meera.svg" },
+    consultationHours: { type: String, default: "Mon–Sat · 9:30 AM – 6:30 PM" },
+    bio: {
+      type: String,
+      default:
+        "Dedicated General Physician focused on preventive care, chronic condition management, and seamless telemedicine consultations.",
+    },
+    preferences: {
+      emailNotifications: { type: Boolean, default: true },
+      teleconsultAlerts: { type: Boolean, default: true },
+      twoFactorEnabled: { type: Boolean, default: true },
+      autoSignPrescriptions: { type: Boolean, default: true },
+    },
   },
   { timestamps: true }
 );

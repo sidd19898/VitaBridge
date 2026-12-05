@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   ShieldCheck,
@@ -10,78 +10,303 @@ import {
   Search,
   CheckCircle2,
   Eye,
+  FileText,
+  AlertTriangle,
+  Lock,
 } from "lucide-react";
 import { PortalLayout } from "../components/PortalLayout";
+import { PrescriptionPdfModal } from "../components/PrescriptionPdfModal";
 import { api } from "../services/api";
+import { useAuth } from "../context/AuthContext";
+import { getActiveDoctorName } from "../utils/doctorUtils";
+import { findBlockedScheduleXDrug } from "../utils/scheduleX";
+import {
+  buildAutoFetchedRxMetadata,
+  generateUniqueRxId,
+  formatConsultationTimestamp,
+  getConsultationDraft,
+  updateConsultationDraft,
+} from "../utils/consultationDraft";
+
+const DEFAULT_RED_FLAG_WARNING =
+  "Seek immediate in-person care if experiencing difficulty breathing, persistent high fever, chest pain, severe dizziness, or worsening symptoms.";
+
+function createEmptyMedRow() {
+  return {
+    medicineName: "",
+    strength: "",
+    dosageFrequency: "1-0-1",
+    duration: "3 Days",
+    route: "Oral",
+    instructions: "After food",
+  };
+}
 
 export function DoctorEPrescriptionsPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const initialPatient = location.state?.patient || {
-    patientCode: "P00124",
-    name: "Neha Kapoor",
-    age: 28,
-    gender: "Female",
-  };
+  const { user } = useAuth();
+  const currentDoctorName = getActiveDoctorName(user);
 
-  const [patient] = useState(initialPatient);
-  const [diagnosis, setDiagnosis] = useState("PCOD");
+  const [patients, setPatients] = useState([]);
+  const [patient, setPatient] = useState(location.state?.patient || null);
+  const [doctorProfile, setDoctorProfile] = useState(null);
+  const [doctorCatalog, setDoctorCatalog] = useState([]);
+  const [appointments, setAppointments] = useState([]);
+
+  // Session auto-ID & timestamp refreshed whenever patient changes or prescription is issued
+  const [sessionRxId, setSessionRxId] = useState(() => generateUniqueRxId());
+  const [sessionDateTime, setSessionDateTime] = useState(() =>
+    formatConsultationTimestamp()
+  );
+
+  // Doctor-Entered Clinical Fields ONLY
+  const [diagnosis, setDiagnosis] = useState(location.state?.diagnosis || "");
+  const [chiefComplaints, setChiefComplaints] = useState("");
+  const [clinicalFindings, setClinicalFindings] = useState(
+    location.state?.clinicalNotes || ""
+  );
   const [medicines, setMedicines] = useState([
-    { name: "Metformin 500 mg", frequency: "Twice Daily", duration: "1 Month" },
-    { name: "Vitamin D3 60K", frequency: "Once Weekly", duration: "8 Weeks" },
+    {
+      medicineName: "PARACETAMOL",
+      strength: "650 MG",
+      dosageFrequency: "1 tab SOS",
+      duration: "3 Days",
+      route: "Oral",
+      instructions: "After food if temp > 100°F",
+    },
   ]);
-  const [instructions, setInstructions] = useState("Take after meals.");
+  const [generalAdvice, setGeneralAdvice] = useState(
+    "Maintain adequate hydration, take proper rest, and eat light home-cooked meals."
+  );
+  const [recommendedInvestigations, setRecommendedInvestigations] = useState("");
+  const [redFlagWarnings, setRedFlagWarnings] = useState(DEFAULT_RED_FLAG_WARNING);
+  const [followUpPlan, setFollowUpPlan] = useState("Review after 3 days");
+
   const [prescriptions, setPrescriptions] = useState([]);
   const [search, setSearch] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [viewedRx, setViewedRx] = useState(null);
+  const [pdfRx, setPdfRx] = useState(null);
+  const [latestIssuedRx, setLatestIssuedRx] = useState(null);
+  const [validationError, setValidationError] = useState("");
   const [toast, setToast] = useState("");
 
   async function loadPrescriptions(q = "") {
-    const res = await api.getPrescriptions(q);
+    const res = await api.getPrescriptions(q, currentDoctorName);
     setPrescriptions(res.data || []);
   }
 
   useEffect(() => {
     loadPrescriptions();
-  }, []);
+    api
+      .getRecords("", currentDoctorName)
+      .then((res) => {
+        const list = res.data || [];
+        setPatients(list);
+        if (location.state?.patient?.patientCode) {
+          const freshMatch = list.find(
+            (p) => p.patientCode === location.state.patient.patientCode
+          );
+          if (freshMatch) setPatient(freshMatch);
+        } else if (list.length) {
+          const initial = list.find((p) => p.patientCode === "P00128") || list[0];
+          setPatient(initial);
+        } else {
+          setPatient(null);
+        }
+      })
+      .catch(() => {});
+
+    api
+      .getDoctorProfile(user?.email || "meera@vitabridge.in")
+      .then((res) => setDoctorProfile(res.data || null))
+      .catch(() => {});
+
+    api
+      .getDoctors()
+      .then((res) => setDoctorCatalog(res.data || []))
+      .catch(() => {});
+
+    api
+      .getAppointments({ doctorName: currentDoctorName })
+      .then((res) => setAppointments(res.data || []))
+      .catch(() => {});
+  }, [currentDoctorName, user?.email]);
+
+  // Sync diagnosis & clinical findings two-way with consultation dashboard draft for the selected patient
+  useEffect(() => {
+    if (!patient?.patientCode) return;
+    const draft = getConsultationDraft(patient.patientCode);
+    if (
+      location.state?.patient?.patientCode === patient.patientCode &&
+      (location.state?.diagnosis || location.state?.clinicalNotes)
+    ) {
+      if (location.state.diagnosis) setDiagnosis(location.state.diagnosis);
+      if (location.state.clinicalNotes) setClinicalFindings(location.state.clinicalNotes);
+      updateConsultationDraft(patient.patientCode, {
+        diagnosis: location.state.diagnosis ?? draft.diagnosis,
+        clinicalNotes: location.state.clinicalNotes ?? draft.clinicalNotes,
+      });
+    } else {
+      setDiagnosis(draft.diagnosis || "");
+      setClinicalFindings(draft.clinicalNotes || "");
+    }
+    setSessionDateTime(formatConsultationTimestamp());
+  }, [patient?.patientCode]);
+
+  const draftForPatient = getConsultationDraft(patient?.patientCode);
+  const autoFetched = useMemo(
+    () =>
+      buildAutoFetchedRxMetadata({
+        doctorName: currentDoctorName,
+        doctorProfile,
+        doctorCatalog,
+        patientRecord: patient,
+        appointments,
+        consultationModeOverride:
+          location.state?.consultationMode || draftForPatient.consultationMode,
+        rxId: sessionRxId,
+        consultationDateTime: sessionDateTime,
+      }),
+    [
+      currentDoctorName,
+      doctorProfile,
+      doctorCatalog,
+      patient,
+      appointments,
+      location.state?.consultationMode,
+      draftForPatient.consultationMode,
+      sessionRxId,
+      sessionDateTime,
+    ]
+  );
+
+  // Compute live Schedule X / NDPS drug matches per row
+  const blockedMedMatches = medicines.map((m) =>
+    findBlockedScheduleXDrug(m.medicineName)
+  );
+  const hasBlockedDrug = blockedMedMatches.some(Boolean);
 
   function updateMedicine(idx, field, val) {
+    setValidationError("");
+    const nextVal = field === "medicineName" ? val.toUpperCase() : val;
     setMedicines((prev) =>
-      prev.map((m, i) => (i === idx ? { ...m, [field]: val } : m))
+      prev.map((m, i) => (i === idx ? { ...m, [field]: nextVal } : m))
     );
   }
 
   function addMedicineRow() {
-    setMedicines((prev) => [
-      ...prev,
-      { name: "", frequency: "Once Daily", duration: "2 Weeks" },
-    ]);
+    setMedicines((prev) => [...prev, createEmptyMedRow()]);
   }
 
   function removeMedicineRow(idx) {
-    setMedicines((prev) => prev.filter((_, i) => i !== idx));
+    setMedicines((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev));
+  }
+
+  function exportPrescriptionToPdf(mergedRxPayload) {
+    setLatestIssuedRx(mergedRxPayload);
   }
 
   async function handleGenerate(e) {
     e.preventDefault();
-    const validMeds = medicines.filter((m) => m.name.trim());
-    if (!diagnosis.trim() || validMeds.length === 0) return;
+    setValidationError("");
+
+    if (!patient?.patientCode) {
+      setValidationError("No accepted patient selected. Accept an appointment request first.");
+      return;
+    }
+    if (!autoFetched.registrationNumber?.trim()) {
+      setValidationError(
+        "Missing Medical Registration Number (SMC / NMC) on your Doctor Profile. Please update your profile before issuing an e-prescription."
+      );
+      return;
+    }
+    if (!autoFetched.digitalSignatureUrl?.trim()) {
+      setValidationError(
+        "Missing Digital Signature URL on your Doctor Profile. Please configure your digital signature before issuing an e-prescription."
+      );
+      return;
+    }
+    if (!diagnosis.trim()) {
+      setValidationError("Provisional / Confirmed Diagnosis is required.");
+      return;
+    }
+
+    const validMeds = medicines.filter((m) => m.medicineName.trim());
+    if (validMeds.length === 0) {
+      setValidationError("Please enter at least one medicine.");
+      return;
+    }
+
+    for (const med of validMeds) {
+      const blocked = findBlockedScheduleXDrug(med.medicineName);
+      if (blocked) {
+        setValidationError(
+          `Blocked Medicine "${blocked.toUpperCase()}": Schedule X and NDPS Act, 1985 substances are strictly prohibited in teleconsultation prescribing.`
+        );
+        return;
+      }
+    }
+
+    // Merge auto-fetched metadata + doctor-entered clinical fields into a single payload
+    const doctorEntered = {
+      chiefComplaints: chiefComplaints.trim() || diagnosis.trim(),
+      clinicalFindings: clinicalFindings.trim(),
+      diagnosis: diagnosis.trim(),
+      medicines: validMeds.map((m) => {
+        const upperName = m.medicineName.trim().toUpperCase();
+        const strengthUpper = m.strength.trim().toUpperCase();
+        return {
+          name:
+            strengthUpper && !upperName.includes(strengthUpper)
+              ? `${upperName} ${strengthUpper}`
+              : upperName,
+          medicineName: upperName,
+          strength: strengthUpper,
+          dosage: strengthUpper,
+          frequency: m.dosageFrequency.trim() || "Once Daily",
+          dosageFrequency: m.dosageFrequency.trim() || "Once Daily",
+          duration: m.duration.trim() || "3 Days",
+          route: m.route.trim() || "Oral",
+          instructions: m.instructions.trim() || "After food",
+        };
+      }),
+      generalAdvice: generalAdvice.trim(),
+      lifestyleAdvice: generalAdvice.trim(),
+      recommendedInvestigations: recommendedInvestigations.trim() || "None",
+      recommendedTests: recommendedInvestigations.trim() || "None",
+      redFlagWarnings: redFlagWarnings.trim() || DEFAULT_RED_FLAG_WARNING,
+      redFlagWarning: redFlagWarnings.trim() || DEFAULT_RED_FLAG_WARNING,
+      followUpPlan: followUpPlan.trim() || "Review after 3 days",
+      followUpSchedule: followUpPlan.trim() || "Review after 3 days",
+      instructions: generalAdvice.trim(),
+    };
+
+    const mergedPayload = {
+      ...autoFetched,
+      ...doctorEntered,
+      rxId: autoFetched.prescriptionId,
+      doctorRegNo: autoFetched.registrationNumber,
+      doctorQualifications: autoFetched.qualifications,
+      patientConsent: autoFetched.consentStatus,
+    };
 
     setSubmitting(true);
     try {
-      await api.createPrescription({
-        patientCode: patient.patientCode,
-        patientName: patient.name,
-        patientAge: patient.age,
-        patientGender: patient.gender,
-        diagnosis,
-        medicines: validMeds,
-        instructions,
-      });
+      const res = await api.createPrescription(mergedPayload);
+      const created = {
+        ...mergedPayload,
+        ...(res.data || {}),
+      };
       await loadPrescriptions(search);
-      setToast(`E-Prescription issued for ${patient.name}!`);
-      setTimeout(() => setToast(""), 3500);
+      exportPrescriptionToPdf(created);
+      setSessionRxId(generateUniqueRxId());
+      setSessionDateTime(formatConsultationTimestamp());
+      setToast(`E-Prescription ${created.rxId || autoFetched.prescriptionId} issued for ${patient.name}!`);
+      setTimeout(() => setToast(""), 7000);
+    } catch (err) {
+      setValidationError(err.message || "Unable to issue e-prescription.");
     } finally {
       setSubmitting(false);
     }
@@ -92,7 +317,9 @@ export function DoctorEPrescriptionsPage() {
       <div className="vb-page-header">
         <div>
           <h1 className="vb-page-title">E-Prescriptions</h1>
-          <p className="vb-page-subtitle">Create and manage digital prescriptions</p>
+          <p className="vb-page-subtitle">
+            MoHFW Telemedicine Guidelines (Annexure 2) Compliant Prescribing
+          </p>
         </div>
         <div className="vb-security-pill-compact">
           <ShieldCheck size={16} /> Secure • Encrypted
@@ -105,194 +332,432 @@ export function DoctorEPrescriptionsPage() {
             background: "#dcfce7",
             border: "1px solid #86efac",
             color: "#166534",
-            padding: "0.7rem 1rem",
+            padding: "0.75rem 1rem",
             borderRadius: 12,
             marginBottom: "1rem",
             fontWeight: 600,
             display: "flex",
             alignItems: "center",
-            gap: "0.5rem",
+            justifyContent: "space-between",
+            gap: "0.75rem",
+            flexWrap: "wrap",
           }}
         >
-          <CheckCircle2 size={18} /> {toast}
+          <span style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem" }}>
+            <CheckCircle2 size={18} /> {toast}
+          </span>
+          {latestIssuedRx && (
+            <button
+              type="button"
+              className="vb-btn-primary-rect"
+              style={{ padding: "0.38rem 0.9rem", fontSize: "0.84rem" }}
+              onClick={() => setPdfRx(latestIssuedRx)}
+            >
+              <FileText size={14} /> Show PDF
+            </button>
+          )}
         </div>
       )}
 
-      <div style={{ display: "grid", gridTemplateColumns: "1.12fr 0.95fr", gap: "1.2rem", alignItems: "start" }}>
-        {/* Left: Create Prescription */}
+      {validationError && (
+        <div
+          style={{
+            background: "#fef2f2",
+            border: "1px solid #fecaca",
+            color: "#b91c1c",
+            padding: "0.75rem 1rem",
+            borderRadius: 12,
+            marginBottom: "1rem",
+            fontWeight: 600,
+            display: "flex",
+            alignItems: "center",
+            gap: "0.55rem",
+            fontSize: "0.88rem",
+          }}
+        >
+          <AlertTriangle size={18} /> {validationError}
+        </div>
+      )}
+
+      <div className="vb-split-rx">
+        {/* Left: Generate E-Prescription (Clinical Fields + Read-Only Auto Metadata Header) */}
         <form onSubmit={handleGenerate} className="vb-card" style={{ overflow: "hidden" }}>
-          <div style={{ padding: "0 1.25rem", borderBottom: "1px solid #e4eff7" }}>
-            <div className="vb-dark-tab-header">Create Prescription</div>
+          <div style={{ padding: "0 1.25rem", borderBottom: "1px solid #e4eff7", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <div className="vb-dark-tab-header">Generate e-Prescription</div>
+            {patients.length > 0 && (
+              <select
+                value={patient?.patientCode || ""}
+                onChange={(e) => {
+                  const found = patients.find((p) => p.patientCode === e.target.value);
+                  if (found) setPatient(found);
+                }}
+                style={{
+                  border: "1px solid #cbdbe8",
+                  borderRadius: 8,
+                  padding: "0.32rem 0.6rem",
+                  fontSize: "0.8rem",
+                  color: "#0C2454",
+                  fontWeight: 600,
+                }}
+              >
+                {patients.map((p) => (
+                  <option key={p.patientCode} value={p.patientCode}>
+                    {p.name} ({p.patientCode})
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
 
-          <div style={{ padding: "1.2rem 1.35rem" }}>
-            {/* Patient Info Strip */}
+          <div style={{ padding: "1.15rem 1.3rem" }}>
+            {/* 1. Compact Read-Only Auto-Fetched Metadata Header */}
             <div
               style={{
-                background: "#eef6fc",
-                borderRadius: 14,
+                background: "#f2fbfa",
+                border: "1px solid #b6e3df",
+                borderRadius: 12,
                 padding: "0.85rem 1rem",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
                 marginBottom: "1.1rem",
               }}
             >
-              <div style={{ display: "flex", alignItems: "center", gap: "0.8rem" }}>
-                <div
-                  style={{
-                    width: 48,
-                    height: 48,
-                    borderRadius: "50%",
-                    background: "#d7eff3",
-                    display: "grid",
-                    placeItems: "center",
-                  }}
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.55rem", flexWrap: "wrap", gap: "0.4rem" }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: "0.78rem", fontWeight: 700, color: "#0a7d77", textTransform: "uppercase", letterSpacing: "0.03em" }}>
+                  <Lock size={13} /> Auto-Fetched MoHFW Annexure 2 Metadata (Read-Only)
+                </span>
+                <button
+                  type="button"
+                  className="vb-btn-outline-rect"
+                  style={{ fontSize: "0.74rem", padding: "0.22rem 0.55rem", background: "#fff" }}
+                  onClick={() => navigate("/doctor/patient-records")}
                 >
-                  <User size={24} color="#0b848c" />
-                </div>
+                  <FolderOpen size={13} /> View EHR
+                </button>
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.55rem 0.9rem", fontSize: "0.8rem", color: "#1e293b" }}>
                 <div>
-                  <h3 style={{ fontSize: "1.1rem" }}>{patient.name}</h3>
-                  <div style={{ fontSize: "0.84rem", color: "#3d5575" }}>
-                    {patient.patientCode} &nbsp;|&nbsp; Age: {patient.age} &nbsp;|&nbsp; {patient.gender}
+                  <strong>RMP:</strong> {autoFetched.doctorName} ({autoFetched.qualifications})
+                  <div style={{ color: "#475569", marginTop: 2 }}>
+                    <strong>Reg. No.:</strong>{" "}
+                    {autoFetched.registrationNumber || (
+                      <span style={{ color: "#dc2626", fontWeight: 700 }}>Missing Reg. No.</span>
+                    )}
+                  </div>
+                  <div style={{ color: "#475569", marginTop: 2 }}>
+                    <strong>Clinic:</strong> {autoFetched.clinicAddress}
+                  </div>
+                  <div style={{ color: "#475569", marginTop: 2 }}>
+                    <strong>Contact:</strong> {autoFetched.doctorContact || "On file"}
+                  </div>
+                  <div style={{ color: "#475569", marginTop: 2, display: "flex", alignItems: "center", gap: 6 }}>
+                    <strong>Signature:</strong>
+                    {autoFetched.digitalSignatureUrl ? (
+                      <span style={{ color: "#0a7d77", fontWeight: 700 }}>Verified on file</span>
+                    ) : (
+                      <span style={{ color: "#dc2626", fontWeight: 700 }}>Missing Signature</span>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                    <User size={13} color="#0a8d86" />
+                    <strong>Patient:</strong> {autoFetched.patientName || "No accepted patient"} ({autoFetched.patientId || "—"})
+                  </div>
+                  <div style={{ color: "#475569", marginTop: 2 }}>
+                    <strong>Age / Gender:</strong> {autoFetched.age || "—"} Yrs / {autoFetched.gender || "—"}
+                  </div>
+                  <div style={{ color: "#475569", marginTop: 2 }}>
+                    <strong>Contact:</strong> {autoFetched.patientContact}
+                  </div>
+                  <div style={{ color: "#b45309", marginTop: 2 }}>
+                    <strong>Allergies:</strong> {autoFetched.knownAllergies}
+                  </div>
+                  <div style={{ color: "#475569", marginTop: 2 }}>
+                    <strong>Session:</strong> {autoFetched.prescriptionId} • {autoFetched.consultationDateTime}
+                  </div>
+                  <div style={{ color: "#0a7d77", marginTop: 2, fontWeight: 600 }}>
+                    {autoFetched.consultationMode} • {autoFetched.consultationType} • Consent: {autoFetched.consentStatus}
                   </div>
                 </div>
               </div>
-              <button
-                type="button"
-                className="vb-btn-outline-rect"
-                onClick={() => navigate("/doctor/patient-records")}
-              >
-                <FolderOpen size={15} /> View Record
-              </button>
             </div>
 
-            <label style={{ display: "block", fontWeight: 700, fontSize: "0.92rem", marginBottom: "0.4rem" }}>
-              Diagnosis / Condition
-            </label>
-            <input
-              type="text"
-              value={diagnosis}
-              onChange={(e) => setDiagnosis(e.target.value)}
-              style={{
-                width: "100%",
-                border: "1px solid #d5e3ef",
-                borderRadius: 10,
-                padding: "0.62rem 0.9rem",
-                fontSize: "0.94rem",
-                marginBottom: "1rem",
-              }}
-              required
-            />
-
-            <label style={{ display: "block", fontWeight: 700, fontSize: "0.92rem", marginBottom: "0.5rem" }}>
-              Medicines
-            </label>
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem", marginBottom: "0.75rem" }}>
-              {medicines.map((med, idx) => (
-                <div
-                  key={idx}
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "1.2fr 0.95fr 0.85fr auto",
-                    gap: "0.5rem",
-                    alignItems: "center",
+            {/* 2. Doctor-Entered Clinical Fields ONLY */}
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
+              <div>
+                <label style={{ display: "block", fontWeight: 700, fontSize: "0.88rem", marginBottom: "0.3rem" }}>
+                  Provisional / Confirmed Diagnosis <span style={{ color: "#dc2626" }}>*</span>{" "}
+                  <span style={{ fontWeight: 500, fontSize: "0.75rem", color: "#0b848c" }}>
+                    (Synced two-way with Consultations dashboard)
+                  </span>
+                </label>
+                <input
+                  type="text"
+                  value={diagnosis}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setDiagnosis(val);
+                    setValidationError("");
+                    if (patient?.patientCode) {
+                      updateConsultationDraft(patient.patientCode, { diagnosis: val });
+                    }
                   }}
-                >
-                  <input
-                    type="text"
-                    placeholder="Medicine name"
-                    value={med.name}
-                    onChange={(e) => updateMedicine(idx, "name", e.target.value)}
-                    style={{ border: "1px solid #d5e3ef", borderRadius: 10, padding: "0.55rem 0.75rem", fontSize: "0.88rem" }}
-                    required
+                  placeholder="Enter primary provisional or confirmed diagnosis..."
+                  style={{
+                    width: "100%",
+                    border: "1px solid #cbdbe8",
+                    borderRadius: 10,
+                    padding: "0.58rem 0.85rem",
+                    fontSize: "0.9rem",
+                  }}
+                  required
+                />
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+                <div>
+                  <label style={{ display: "block", fontWeight: 700, fontSize: "0.86rem", marginBottom: "0.3rem" }}>
+                    Chief Complaints &amp; History
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={chiefComplaints}
+                    onChange={(e) => setChiefComplaints(e.target.value)}
+                    placeholder="Presenting symptoms, onset, duration, and relevant history..."
+                    style={{
+                      width: "100%",
+                      border: "1px solid #cbdbe8",
+                      borderRadius: 10,
+                      padding: "0.55rem 0.75rem",
+                      fontSize: "0.85rem",
+                      resize: "vertical",
+                    }}
                   />
-                  <select
-                    value={med.frequency}
-                    onChange={(e) => updateMedicine(idx, "frequency", e.target.value)}
-                    style={{ border: "1px solid #d5e3ef", borderRadius: 10, padding: "0.55rem 0.6rem", fontSize: "0.86rem" }}
-                  >
-                    <option>Twice Daily</option>
-                    <option>Once Daily</option>
-                    <option>Once Weekly</option>
-                    <option>Once Nightly</option>
-                    <option>As Needed</option>
-                  </select>
-                  <select
-                    value={med.duration}
-                    onChange={(e) => updateMedicine(idx, "duration", e.target.value)}
-                    style={{ border: "1px solid #d5e3ef", borderRadius: 10, padding: "0.55rem 0.6rem", fontSize: "0.86rem" }}
-                  >
-                    <option>1 Month</option>
-                    <option>8 Weeks</option>
-                    <option>2 Weeks</option>
-                    <option>10 Days</option>
-                    <option>5 Days</option>
-                  </select>
+                </div>
+                <div>
+                  <label style={{ display: "block", fontWeight: 700, fontSize: "0.86rem", marginBottom: "0.3rem" }}>
+                    Relevant Clinical Findings
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={clinicalFindings}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setClinicalFindings(val);
+                      if (patient?.patientCode) {
+                        updateConsultationDraft(patient.patientCode, { clinicalNotes: val });
+                      }
+                    }}
+                    placeholder="Remote vitals, visual assessment, clinical notes..."
+                    style={{
+                      width: "100%",
+                      border: "1px solid #cbdbe8",
+                      borderRadius: 10,
+                      padding: "0.55rem 0.75rem",
+                      fontSize: "0.85rem",
+                      resize: "vertical",
+                    }}
+                  />
+                </div>
+              </div>
+
+              {/* Rx Dynamic Rows */}
+              <div>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.45rem" }}>
+                  <label style={{ fontWeight: 700, fontSize: "0.88rem" }}>
+                    Rx — Prescribed Medications <span style={{ fontWeight: 500, fontSize: "0.76rem", color: "#526a88" }}>(Auto-UPPERCASE · Schedule X / NDPS blocked)</span>
+                  </label>
                   <button
                     type="button"
-                    onClick={() => removeMedicineRow(idx)}
+                    onClick={addMedicineRow}
                     style={{
-                      width: 34,
-                      height: 34,
-                      borderRadius: 10,
-                      border: "1px solid #fecaca",
-                      background: "#fff5f5",
-                      color: "#dc2626",
-                      display: "grid",
-                      placeItems: "center",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "0.35rem",
+                      background: "#eef8f9",
+                      border: "1px solid #a8dfe4",
+                      color: "#0C2454",
+                      borderRadius: 8,
+                      padding: "0.3rem 0.7rem",
+                      fontWeight: 600,
+                      fontSize: "0.78rem",
                       cursor: "pointer",
                     }}
                   >
-                    <Trash2 size={15} />
+                    <PlusCircle size={14} color="#0b848c" /> Add Medicine
                   </button>
                 </div>
-              ))}
-            </div>
 
-            <button
-              type="button"
-              onClick={addMedicineRow}
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "0.4rem",
-                background: "#eef8f9",
-                border: "1px solid #a8dfe4",
-                color: "#0C2454",
-                borderRadius: 10,
-                padding: "0.48rem 0.9rem",
-                fontWeight: 600,
-                fontSize: "0.86rem",
-                cursor: "pointer",
-                marginBottom: "1rem",
-              }}
-            >
-              <PlusCircle size={16} color="#0b848c" /> Add Medicine
-            </button>
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
+                  {medicines.map((med, idx) => {
+                    const blockedMatch = blockedMedMatches[idx];
+                    return (
+                      <div
+                        key={idx}
+                        style={{
+                          padding: "0.65rem 0.75rem",
+                          borderRadius: 10,
+                          border: blockedMatch ? "1.5px solid #dc2626" : "1px solid #dce8f2",
+                          background: blockedMatch ? "#fef2f2" : "#fafdff",
+                        }}
+                      >
+                        <div
+                          style={{
+                            display: "grid",
+                            gridTemplateColumns: "1.5fr 0.85fr 0.9fr auto",
+                            gap: "0.45rem",
+                            marginBottom: "0.45rem",
+                            alignItems: "center",
+                          }}
+                        >
+                          <input
+                            type="text"
+                            placeholder="GENERIC MEDICINE NAME"
+                            value={med.medicineName}
+                            onChange={(e) => updateMedicine(idx, "medicineName", e.target.value)}
+                            style={{ border: "1px solid #cbdbe8", borderRadius: 8, padding: "0.45rem 0.65rem", fontSize: "0.82rem", fontWeight: 700 }}
+                            required
+                          />
+                          <input
+                            type="text"
+                            placeholder="Strength (e.g. 650 MG)"
+                            value={med.strength}
+                            onChange={(e) => updateMedicine(idx, "strength", e.target.value)}
+                            style={{ border: "1px solid #cbdbe8", borderRadius: 8, padding: "0.45rem 0.65rem", fontSize: "0.82rem" }}
+                          />
+                          <input
+                            type="text"
+                            placeholder="Dosage / Freq (1-0-1)"
+                            value={med.dosageFrequency}
+                            onChange={(e) => updateMedicine(idx, "dosageFrequency", e.target.value)}
+                            style={{ border: "1px solid #cbdbe8", borderRadius: 8, padding: "0.45rem 0.65rem", fontSize: "0.82rem" }}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => removeMedicineRow(idx)}
+                            title="Remove medicine"
+                            style={{
+                              width: 32,
+                              height: 32,
+                              borderRadius: 8,
+                              border: "1px solid #fecaca",
+                              background: "#fff5f5",
+                              color: "#dc2626",
+                              display: "grid",
+                              placeItems: "center",
+                              cursor: "pointer",
+                            }}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                        <div style={{ display: "grid", gridTemplateColumns: "0.8fr 0.8fr 1.6fr", gap: "0.45rem" }}>
+                          <input
+                            type="text"
+                            placeholder="Duration (e.g. 3 Days)"
+                            value={med.duration}
+                            onChange={(e) => updateMedicine(idx, "duration", e.target.value)}
+                            style={{ border: "1px solid #cbdbe8", borderRadius: 8, padding: "0.42rem 0.65rem", fontSize: "0.8rem" }}
+                          />
+                          <select
+                            value={med.route}
+                            onChange={(e) => updateMedicine(idx, "route", e.target.value)}
+                            style={{ border: "1px solid #cbdbe8", borderRadius: 8, padding: "0.42rem 0.5rem", fontSize: "0.8rem", background: "#fff" }}
+                          >
+                            <option value="Oral">Oral</option>
+                            <option value="Topical">Topical</option>
+                            <option value="Sublingual">Sublingual</option>
+                            <option value="Inhaled">Inhaled</option>
+                            <option value="Ophthalmic">Ophthalmic</option>
+                            <option value="Nasal">Nasal</option>
+                          </select>
+                          <input
+                            type="text"
+                            placeholder="Instructions (e.g. After food)"
+                            value={med.instructions}
+                            onChange={(e) => updateMedicine(idx, "instructions", e.target.value)}
+                            style={{ border: "1px solid #cbdbe8", borderRadius: 8, padding: "0.42rem 0.65rem", fontSize: "0.8rem" }}
+                          />
+                        </div>
+                        {blockedMatch && (
+                          <div style={{ color: "#b91c1c", fontSize: "0.76rem", fontWeight: 700, marginTop: 4 }}>
+                            Schedule X / NDPS Prohibited Substance detected ({blockedMatch.toUpperCase()}) — remove before submitting.
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
 
-            <label style={{ display: "block", fontWeight: 700, fontSize: "0.92rem", marginBottom: "0.4rem" }}>
-              Additional Instructions <span style={{ fontWeight: 400, color: "#526a88" }}>(Optional)</span>
-            </label>
-            <textarea
-              rows={2}
-              value={instructions}
-              onChange={(e) => setInstructions(e.target.value)}
-              style={{
-                width: "100%",
-                border: "1px solid #d5e3ef",
-                borderRadius: 10,
-                padding: "0.62rem 0.9rem",
-                fontSize: "0.9rem",
-                marginBottom: "1.1rem",
-                resize: "none",
-              }}
-            />
+              {/* Advice & Follow-Up */}
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
+                <div>
+                  <label style={{ display: "block", fontWeight: 700, fontSize: "0.85rem", marginBottom: "0.3rem" }}>
+                    General Advice
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={generalAdvice}
+                    onChange={(e) => setGeneralAdvice(e.target.value)}
+                    placeholder="Hydration, rest, dietary guidance..."
+                    style={{ width: "100%", border: "1px solid #cbdbe8", borderRadius: 10, padding: "0.52rem 0.72rem", fontSize: "0.84rem" }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: "block", fontWeight: 700, fontSize: "0.85rem", marginBottom: "0.3rem" }}>
+                    Recommended Investigations <span style={{ fontWeight: 400, color: "#64748b" }}>(Optional)</span>
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={recommendedInvestigations}
+                    onChange={(e) => setRecommendedInvestigations(e.target.value)}
+                    placeholder="Optional lab tests / imaging (leave blank for None)..."
+                    style={{ width: "100%", border: "1px solid #cbdbe8", borderRadius: 10, padding: "0.52rem 0.72rem", fontSize: "0.84rem" }}
+                  />
+                </div>
+              </div>
 
-            <div style={{ textAlign: "center" }}>
-              <button type="submit" className="vb-btn-primary-rect" disabled={submitting} style={{ padding: "0.75rem 1.8rem", fontSize: "0.95rem" }}>
-                <FilePlus2 size={17} /> {submitting ? "Generating..." : "Generate E-Prescription"}
-              </button>
+              <div>
+                <label style={{ display: "block", fontWeight: 700, fontSize: "0.85rem", marginBottom: "0.3rem" }}>
+                  Red-Flag Warnings
+                </label>
+                <textarea
+                  rows={2}
+                  value={redFlagWarnings}
+                  onChange={(e) => setRedFlagWarnings(e.target.value)}
+                  style={{ width: "100%", border: "1px solid #cbdbe8", borderRadius: 10, padding: "0.52rem 0.72rem", fontSize: "0.84rem" }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: "block", fontWeight: 700, fontSize: "0.85rem", marginBottom: "0.3rem" }}>
+                  Follow-Up Plan
+                </label>
+                <input
+                  type="text"
+                  value={followUpPlan}
+                  onChange={(e) => setFollowUpPlan(e.target.value)}
+                  placeholder="e.g. Review after 3 days"
+                  style={{ width: "100%", border: "1px solid #cbdbe8", borderRadius: 10, padding: "0.52rem 0.75rem", fontSize: "0.86rem" }}
+                />
+              </div>
+
+              <div style={{ textAlign: "center", paddingTop: "0.25rem" }}>
+                <button
+                  type="submit"
+                  className="vb-btn-primary-rect"
+                  disabled={submitting || hasBlockedDrug}
+                  style={{
+                    padding: "0.75rem 1.9rem",
+                    fontSize: "0.95rem",
+                    opacity: submitting || hasBlockedDrug ? 0.6 : 1,
+                  }}
+                >
+                  <FilePlus2 size={17} /> {submitting ? "Generating..." : "Generate e-Prescription"}
+                </button>
+              </div>
             </div>
           </div>
         </form>
@@ -349,6 +814,8 @@ export function DoctorEPrescriptionsPage() {
                   borderRadius: 12,
                   border: "1px solid #e6f0f8",
                   background: "#fafdff",
+                  gap: "0.65rem",
+                  flexWrap: "wrap",
                 }}
               >
                 <div>
@@ -357,17 +824,25 @@ export function DoctorEPrescriptionsPage() {
                     {rx.patientCode} &nbsp;|&nbsp; {rx.issuedDate}
                   </div>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: "0.65rem" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
                   <span className="vb-security-pill-compact" style={{ padding: "0.26rem 0.65rem", fontSize: "0.78rem" }}>
                     <CheckCircle2 size={13} /> {rx.status}
                   </span>
                   <button
                     type="button"
                     className="vb-btn-outline-rect"
-                    style={{ fontSize: "0.82rem", padding: "0.38rem 0.8rem" }}
+                    style={{ fontSize: "0.82rem", padding: "0.38rem 0.7rem" }}
                     onClick={() => setViewedRx(rx)}
                   >
                     <Eye size={14} /> View
+                  </button>
+                  <button
+                    type="button"
+                    className="vb-btn-primary-rect"
+                    style={{ fontSize: "0.82rem", padding: "0.38rem 0.75rem" }}
+                    onClick={() => setPdfRx(rx)}
+                  >
+                    <FileText size={14} /> Show PDF
                   </button>
                 </div>
               </div>
@@ -416,12 +891,27 @@ export function DoctorEPrescriptionsPage() {
                 <strong>Instructions:</strong> {viewedRx.instructions}
               </p>
             )}
-            <button type="button" className="vb-btn-primary-rect" onClick={() => setViewedRx(null)}>
-              Close
-            </button>
+            <div style={{ display: "flex", gap: "0.65rem", justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                className="vb-btn-outline-rect"
+                onClick={() => {
+                  const target = viewedRx;
+                  setViewedRx(null);
+                  setPdfRx(target);
+                }}
+              >
+                <FileText size={15} /> Show PDF
+              </button>
+              <button type="button" className="vb-btn-primary-rect" onClick={() => setViewedRx(null)}>
+                Close
+              </button>
+            </div>
           </div>
         </div>
       )}
+
+      <PrescriptionPdfModal prescription={pdfRx} onClose={() => setPdfRx(null)} />
     </PortalLayout>
   );
 }
