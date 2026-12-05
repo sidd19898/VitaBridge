@@ -10,11 +10,21 @@ import { notFound, errorHandler } from "./middleware/errorHandler.js";
 
 const app = express();
 
+const allowedOrigins = (process.env.CLIENT_URL || "")
+  .split(",")
+  .map((o) => o.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+
 app.use(
   cors({
     origin:
-      process.env.NODE_ENV === "production"
-        ? process.env.CLIENT_URL || "https://localhost:5173"
+      process.env.NODE_ENV === "production" && allowedOrigins.length > 0
+        ? (origin, cb) => {
+            if (!origin || allowedOrigins.includes(origin.replace(/\/+$/, ""))) {
+              return cb(null, true);
+            }
+            return cb(new Error("CORS origin not allowed"));
+          }
         : true,
     credentials: true,
   })
