@@ -436,6 +436,7 @@ export async function updatePatientProfile(req, res, next) {
       "primaryPhysician",
       "emergencyContact",
       "preferences",
+      "allergies",
     ];
 
     const updates = {};
@@ -828,15 +829,26 @@ export async function updateAppointment(req, res, next) {
       res.status(403);
       throw new Error("Access denied: You can only respond to appointments addressed to you.");
     }
+    if (req.body?.patientCode && existing.patientCode && req.body.patientCode !== existing.patientCode) {
+      res.status(403);
+      throw new Error("Access denied: You can only update your own appointment.");
+    }
 
-    const { doctorName: _actor, ...updateFields } = req.body || {};
+    const { doctorName: _actor, patientCode: _pActor, ...updateFields } = req.body || {};
     const leavesQueue = ["Rejected", "Cancelled", "Completed"].includes(updateFields.status);
     if (leavesQueue) {
       updateFields.queuePosition = null;
       updateFields.isWaitlisted = false;
     }
 
-    if (updateFields.status === "Confirmed") {
+    if (updateFields.status === "Completed") {
+      updateFields.completedAt = new Date();
+      updateFields.completedBy = updateFields.completedBy === "patient" ? "patient" : "doctor";
+      if (existing.paymentStatus !== "Refunded") {
+        updateFields.paymentStatus = "Accepted";
+        updateFields.paymentAcceptedAt = existing.paymentAcceptedAt || new Date();
+      }
+    } else if (updateFields.status === "Confirmed") {
       updateFields.paymentStatus = "Accepted";
       updateFields.paymentAcceptedAt = new Date();
     } else if (updateFields.status === "Rejected") {
@@ -919,6 +931,16 @@ export async function cancelAppointment(req, res, next) {
       res.status(403);
       throw new Error("Access denied: You can only cancel your own appointments.");
     }
+    if (existing.status === "Completed") {
+      res.status(400);
+      throw new Error(
+        "Consultation has already been completed. Completed consultations cannot be cancelled or refunded."
+      );
+    }
+    if (existing.status === "Cancelled" || existing.paymentStatus === "Refunded") {
+      res.status(400);
+      throw new Error("This appointment has already been cancelled and refunded.");
+    }
 
     const docRaw = await Doctor.findOne({
       name: new RegExp(`^${escapeRegex(existing.doctorName)}$`, "i"),
@@ -954,6 +976,129 @@ export async function cancelAppointment(req, res, next) {
       promotedAppointment,
       refundAmount: refundAmt,
     });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function rescheduleAppointment(req, res, next) {
+  try {
+    const existing = await Appointment.findById(req.params.id);
+    if (!existing) {
+      res.status(404);
+      throw new Error("Appointment not found");
+    }
+
+    const { patientCode, dateIso = "", dateLabel = "", timeSlot = "", reason = "" } = req.body || {};
+    if (patientCode && existing.patientCode && patientCode !== existing.patientCode) {
+      res.status(403);
+      throw new Error("Access denied: You can only reschedule your own appointments.");
+    }
+    if (["Completed", "Cancelled", "Rejected"].includes(existing.status)) {
+      res.status(400);
+      throw new Error(`This appointment is already ${existing.status.toLowerCase()} and cannot be rescheduled.`);
+    }
+    if (!reason.trim()) {
+      res.status(400);
+      throw new Error("Please provide a reason for rescheduling.");
+    }
+
+    const todayIso = getLocalTodayIso();
+    const resolvedIso = resolveDateIso(dateIso, dateLabel) || todayIso;
+    if (resolvedIso < todayIso) {
+      res.status(400);
+      throw new Error("Past dates cannot be selected. Please pick today or an upcoming date.");
+    }
+
+    const finalDateLabel =
+      dateLabel ||
+      new Date(`${resolvedIso}T00:00:00`).toLocaleDateString("en-US", {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      });
+    const nextSlot = timeSlot.trim() || existing.timeSlot;
+
+    const oldDateLabel = existing.dateLabel;
+    const oldTimeSlot = existing.timeSlot;
+    const prevScheduleStr = `${oldDateLabel} · ${oldTimeSlot}`;
+
+    const docRegex = new RegExp(`^${escapeRegex(existing.doctorName)}$`, "i");
+    const activeInNewSlot = await Appointment.countDocuments({
+      _id: { $ne: existing._id },
+      doctorName: docRegex,
+      dateLabel: finalDateLabel,
+      timeSlot: nextSlot,
+      status: { $in: ["Pending", "Confirmed"] },
+    });
+
+    const newApptNumber =
+      finalDateLabel === oldDateLabel && existing.appointmentNumber
+        ? existing.appointmentNumber
+        : await getNextAppointmentNumber(existing.doctorName, finalDateLabel);
+    const newQueuePosition = activeInNewSlot + 1;
+    const newWaitlisted = activeInNewSlot > 0;
+    const newReachTime = computeEstimatedReachTime(nextSlot, newQueuePosition);
+
+    existing.dateIso = resolvedIso;
+    existing.dateLabel = finalDateLabel;
+    existing.timeSlot = nextSlot;
+    existing.appointmentNumber = newApptNumber;
+    existing.queuePosition = newQueuePosition;
+    existing.isWaitlisted = newWaitlisted;
+    existing.estimatedReachTime = newReachTime;
+    existing.promotedFromWaitlist = false;
+    existing.previousSchedule = prevScheduleStr;
+    existing.rescheduledReason = reason.trim();
+    existing.rescheduledAt = new Date();
+    existing.rescheduledNotice = `Rescheduled by ${existing.patientName} from ${prevScheduleStr} to ${finalDateLabel} · ${nextSlot}. Reason: ${reason.trim()}`;
+    // Payment remains valid — no re-payment required
+    await existing.save();
+
+    let promotedAppointment = null;
+    if (oldDateLabel !== finalDateLabel || oldTimeSlot !== nextSlot) {
+      const queueRes = await recalculateSlotQueue(
+        existing.doctorName,
+        oldDateLabel,
+        oldTimeSlot
+      );
+      promotedAppointment = queueRes.promotedAppointment;
+    }
+
+    res.json({
+      success: true,
+      data: existing,
+      promotedAppointment,
+    });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function saveAppointmentNotes(req, res, next) {
+  try {
+    const existing = await Appointment.findById(req.params.id);
+    if (!existing) {
+      res.status(404);
+      throw new Error("Appointment not found");
+    }
+
+    const { text = "", authorRole = "patient", authorName = "", mode = "" } = req.body || {};
+    if (!text.trim()) {
+      res.status(400);
+      throw new Error("Note text cannot be empty.");
+    }
+
+    existing.consultationNotes.unshift({
+      authorRole: authorRole === "doctor" ? "doctor" : "patient",
+      authorName: authorName || (authorRole === "doctor" ? existing.doctorName : existing.patientName),
+      text: text.trim(),
+      mode: mode || existing.mode,
+      savedAt: new Date(),
+    });
+    await existing.save();
+
+    res.status(201).json({ success: true, data: existing });
   } catch (error) {
     next(error);
   }

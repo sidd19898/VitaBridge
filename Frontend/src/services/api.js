@@ -135,6 +135,10 @@ export const api = {
     request(`/appointments/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
   cancelAppointment: (id, payload = {}) =>
     request(`/appointments/${id}/cancel`, { method: "PATCH", body: JSON.stringify(payload) }),
+  rescheduleAppointment: (id, payload = {}) =>
+    request(`/appointments/${id}/reschedule`, { method: "PATCH", body: JSON.stringify(payload) }),
+  saveAppointmentNotes: (id, payload = {}) =>
+    request(`/appointments/${id}/notes`, { method: "POST", body: JSON.stringify(payload) }),
   getPrescriptions: (search = "", doctorName = "", patientCode = "") => {
     const qs = new URLSearchParams();
     if (search) qs.set("search", search);

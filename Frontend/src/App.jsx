@@ -3,6 +3,7 @@ import { AuthProvider } from "./context/AuthContext";
 import { LandingPage } from "./pages/LandingPage";
 import { LoginPage } from "./pages/LoginPage";
 import { SignupPage } from "./pages/SignupPage";
+import { PortalAccessPreviewPage } from "./pages/PortalAccessPreviewPage";
 import { PatientDashboardPage } from "./pages/PatientDashboardPage";
 import { MyRecordsPage } from "./pages/MyRecordsPage";
 import { FindDoctorsPage } from "./pages/FindDoctorsPage";
@@ -14,7 +15,6 @@ import { DoctorTelemedicinePage } from "./pages/DoctorTelemedicinePage";
 import { DoctorPatientRecordsPage } from "./pages/DoctorPatientRecordsPage";
 import { DoctorEPrescriptionsPage } from "./pages/DoctorEPrescriptionsPage";
 import { DoctorProfilePage } from "./pages/DoctorProfilePage";
-import { DualDashboardPage } from "./pages/DualDashboardPage";
 import "./styles/vitabridge.css";
 
 function App() {
@@ -25,7 +25,9 @@ function App() {
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<SignupPage />} />
-          <Route path="/overview" element={<DualDashboardPage />} />
+          <Route path="/for-patients" element={<PortalAccessPreviewPage section="patients" />} />
+          <Route path="/for-doctors" element={<PortalAccessPreviewPage section="doctors" />} />
+          <Route path="/about" element={<PortalAccessPreviewPage section="about" />} />
 
           <Route path="/patient/dashboard" element={<PatientDashboardPage />} />
           <Route path="/patient/records" element={<MyRecordsPage />} />

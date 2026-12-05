@@ -61,6 +61,7 @@ export function useTeleconsultRoom({
   const [hasLocalVideo, setHasLocalVideo] = useState(false);
   const [mediaNotice, setMediaNotice] = useState("");
   const [callSeconds, setCallSeconds] = useState(0);
+  const [sessionEndedInfo, setSessionEndedInfo] = useState(null);
 
   callStateRef.current = callState;
   callModeRef.current = callMode;
@@ -400,6 +401,13 @@ export function useTeleconsultRoom({
       cleanupPeerConnection();
     });
 
+    socket.on("session-ended", (payload) => {
+      cleanupPeerConnection();
+      setSessionEndedInfo(payload || { endedAt: new Date().toISOString() });
+    });
+
+    setSessionEndedInfo(null);
+
     api
       .getTeleconsultMessages(roomId)
       .then((res) => {
@@ -447,6 +455,19 @@ export function useTeleconsultRoom({
   function endCall() {
     socketRef.current?.emit("call-end", { roomId });
     cleanupPeerConnection();
+  }
+
+  function notifySessionEnded(payload = {}) {
+    endCall();
+    const info = {
+      roomId,
+      endedBy: payload.endedBy || role,
+      endedByName: payload.endedByName || userName,
+      appointmentId: payload.appointmentId || "",
+      endedAt: new Date().toISOString(),
+    };
+    setSessionEndedInfo(info);
+    socketRef.current?.emit("session-ended", info);
   }
 
   function toggleMute() {
@@ -566,6 +587,8 @@ export function useTeleconsultRoom({
     acceptIncomingCall,
     rejectIncomingCall,
     endCall,
+    notifySessionEnded,
+    sessionEndedInfo,
     toggleMute,
     toggleCamera,
     toggleSpeaker,

@@ -54,6 +54,7 @@ export function PatientAppointmentsQueueCard({
   const activeAppointments = appointments.filter((a) =>
     ["Pending", "Confirmed"].includes(a.status)
   );
+  const completedAppointments = appointments.filter((a) => a.status === "Completed");
   const recentRefunded = appointments
     .filter((a) => a.status === "Cancelled" && a.paymentStatus === "Refunded")
     .slice(0, 2);
@@ -82,7 +83,12 @@ export function PatientAppointmentsQueueCard({
     }
   }
 
-  if (activeAppointments.length === 0 && recentRefunded.length === 0 && !feedback) {
+  if (
+    activeAppointments.length === 0 &&
+    completedAppointments.length === 0 &&
+    recentRefunded.length === 0 &&
+    !feedback
+  ) {
     return null;
   }
 
@@ -107,18 +113,34 @@ export function PatientAppointmentsQueueCard({
             </p>
           </div>
         </div>
-        <span
-          style={{
-            background: "#e1f5f6",
-            color: "#0b848c",
-            fontSize: "0.78rem",
-            fontWeight: 700,
-            padding: "0.28rem 0.72rem",
-            borderRadius: 9999,
-          }}
-        >
-          {activeAppointments.length} Active
-        </span>
+        <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
+          <span
+            style={{
+              background: "#e1f5f6",
+              color: "#0b848c",
+              fontSize: "0.78rem",
+              fontWeight: 700,
+              padding: "0.28rem 0.72rem",
+              borderRadius: 9999,
+            }}
+          >
+            {activeAppointments.length} Active
+          </span>
+          {completedAppointments.length > 0 && (
+            <span
+              style={{
+                background: "#dcfce7",
+                color: "#15803d",
+                fontSize: "0.78rem",
+                fontWeight: 700,
+                padding: "0.28rem 0.72rem",
+                borderRadius: 9999,
+              }}
+            >
+              {completedAppointments.length} Completed
+            </span>
+          )}
+        </div>
       </div>
 
       {feedback && (
@@ -393,6 +415,78 @@ export function PatientAppointmentsQueueCard({
           );
         })}
       </div>
+
+      {completedAppointments.length > 0 && (
+        <div
+          style={{
+            marginTop: activeAppointments.length ? "0.85rem" : 0,
+            display: "flex",
+            flexDirection: "column",
+            gap: "0.5rem",
+          }}
+        >
+          <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "#15803d", display: "flex", alignItems: "center", gap: 5 }}>
+            <CheckCircle2 size={15} /> Completed Appointments &amp; Consultations
+          </div>
+          {completedAppointments.map((c) => {
+            const ModeIcon = getModeIcon(c.mode);
+            return (
+              <div
+                key={c._id}
+                style={{
+                  background: "#f0fdf4",
+                  border: "1px solid #bbf7d0",
+                  borderRadius: 12,
+                  padding: "0.65rem 0.85rem",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "0.6rem",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", flexWrap: "wrap" }}>
+                  <DoctorAvatar id={c.avatarId} name={c.doctorName} size={38} rounded="10px" />
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: "0.9rem", color: "#0C2454" }}>
+                      {c.doctorName}{" "}
+                      <span style={{ fontSize: "0.76rem", color: "#526a88", fontWeight: 600 }}>
+                        · Appt #{c.appointmentNumber || 1}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: "0.78rem", color: "#334155", display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <span>{c.dateLabel} · {c.timeSlot}</span>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 3, color: "#0b848c", fontWeight: 600 }}>
+                        <ModeIcon size={12} /> {c.mode}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 4,
+                      background: "#dcfce7",
+                      color: "#15803d",
+                      fontSize: "0.76rem",
+                      fontWeight: 700,
+                      padding: "0.24rem 0.65rem",
+                      borderRadius: 9999,
+                    }}
+                  >
+                    <CheckCircle2 size={13} /> Appointment &amp; Consultation Completed
+                  </span>
+                  <span style={{ fontSize: "0.74rem", fontWeight: 600, color: "#475569" }}>
+                    Paid ₹{c.paymentAmount || 500} (Finalized)
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {recentRefunded.length > 0 && (
         <div style={{ marginTop: activeAppointments.length ? "0.8rem" : 0, display: "flex", flexDirection: "column", gap: "0.45rem" }}>

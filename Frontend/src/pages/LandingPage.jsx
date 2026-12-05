@@ -240,11 +240,9 @@ export function LandingPage() {
 
             <div className="vb-landing-links">
               <a href="#home" className="active">Home</a>
-              <a href="#features">Features</a>
-              <a href="#how-it-works">How It Works</a>
-              <Link to="/patient/dashboard">For Patients</Link>
-              <Link to="/doctor/consultations">For Doctors</Link>
-              <Link to="/overview">About</Link>
+              <Link to="/for-patients">For Patients</Link>
+              <Link to="/for-doctors">For Doctors</Link>
+              <Link to="/about">About</Link>
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
@@ -524,7 +522,7 @@ export function LandingPage() {
                           type="button"
                           className="vb-btn-primary"
                           style={{ padding: "0.35rem 0.65rem", fontSize: "0.72rem" }}
-                          onClick={() => navigate("/patient/ai-assistant")}
+                          onClick={() => navigate("/for-patients")}
                         >
                           <Bot size={13} /> Chat Now
                         </motion.button>
@@ -631,7 +629,7 @@ export function LandingPage() {
                         type="button"
                         className="vb-btn-outline"
                         style={{ padding: "0.35rem 0.75rem", fontSize: "0.73rem", border: "none" }}
-                        onClick={() => navigate("/doctor/consultations")}
+                        onClick={() => navigate("/for-doctors")}
                       >
                         Launch <ArrowRight size={13} />
                       </motion.button>
@@ -658,11 +656,14 @@ export function LandingPage() {
               { value: <>99.9<span>%</span></>, label: "Encrypted Uptime & Reliability" },
               { value: <>&lt; 2 <span>min</span></>, label: "Average Specialist Connect Time" },
               { value: <>{(satisfactionMetric / 10).toFixed(1)}<span>/5</span></>, label: "Verified Care Satisfaction" },
-            ].map((metric) => (
+            ].map((metric, idx) => (
               <motion.div
                 key={metric.label}
-                whileHover={{ y: -4 }}
-                transition={{ type: "spring", stiffness: 300, damping: 20 }}
+                initial={{ opacity: 0, y: 16 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, amount: 0.35 }}
+                transition={{ delay: idx * 0.08, duration: 0.45 }}
+                whileHover={{ y: -5, scale: 1.03 }}
                 className="vb-metric-item"
               >
                 <div className="vb-metric-value">{metric.value}</div>
@@ -882,9 +883,9 @@ export function LandingPage() {
           <BrandLogo size={26} />
           <div>Smart Healthcare Platform · Bridging Patients &amp; Doctors</div>
           <div style={{ display: "flex", gap: "1.25rem", fontWeight: 500 }}>
-            <Link to="/patient/dashboard">Patient Portal</Link>
-            <Link to="/doctor/consultations">Doctor Portal</Link>
-            <Link to="/overview">Dual Overview</Link>
+            <Link to="/for-patients">For Patients</Link>
+            <Link to="/for-doctors">For Doctors</Link>
+            <Link to="/about">About</Link>
           </div>
         </footer>
       </div>

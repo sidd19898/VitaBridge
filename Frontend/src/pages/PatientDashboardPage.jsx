@@ -29,8 +29,14 @@ export function PatientDashboardPage() {
     level: "Self-care",
     routeTo: "General Physician",
     summary:
-      "Your lab report shows slightly elevated cholesterol levels. Consider a healthier diet and consult a doctor.",
+      "Describe your symptoms on the left to receive an AI-generated 50–100 word clinical overview, recommended specialist type, and practical precautions to maintain.",
+    precautions: [
+      "Stay hydrated with water or clear fluids and rest adequately.",
+      "Track temperature and symptom changes over 24–48 hours.",
+      "Avoid self-medicating with leftover antibiotics.",
+    ],
   });
+  const [aiError, setAiError] = useState("");
   const [checking, setChecking] = useState(false);
 
   useEffect(() => {
@@ -40,15 +46,23 @@ export function PatientDashboardPage() {
   }, [patientCode]);
 
   async function handleCheckSymptoms() {
-    if (!symptoms.trim()) return;
+    if (!symptoms.trim()) {
+      setAiError("Please describe your symptoms first.");
+      return;
+    }
+    setAiError("");
     setChecking(true);
     try {
-      const res = await api.aiChat({ message: symptoms, mode: "triage" });
+      const res = await api.aiChat({ message: symptoms.trim(), mode: "triage" });
+      const reply = res.reply || {};
       setTriage({
-        level: res.reply.triage,
-        routeTo: res.reply.routeTo,
-        summary: res.reply.closing,
+        level: reply.triage || "Tele-consult",
+        routeTo: reply.recommendedSpecialty || reply.routeTo || "General Physician",
+        summary: reply.detailedSummary || reply.closing || reply.intro || "",
+        precautions: reply.precautions || reply.bullets || [],
       });
+    } catch (err) {
+      setAiError(err.message || "Could not analyze symptoms right now.");
     } finally {
       setChecking(false);
     }
@@ -185,6 +199,11 @@ export function PatientDashboardPage() {
                 resize: "none",
               }}
             />
+            {aiError && (
+              <div style={{ color: "#b91c1c", fontSize: "0.78rem", marginBottom: "0.45rem", fontWeight: 600 }}>
+                {aiError}
+              </div>
+            )}
             <button
               type="button"
               className="vb-btn-primary-rect"
@@ -192,14 +211,14 @@ export function PatientDashboardPage() {
               onClick={handleCheckSymptoms}
               disabled={checking}
             >
-              {checking ? "Checking..." : "Check Symptoms"}
+              {checking ? "Analyzing with AI Doctor..." : "Check Symptoms"}
             </button>
           </div>
 
           <div className="vb-ai-triage-mid">
             <div>
               <div style={{ fontWeight: 700, fontSize: "0.9rem", marginBottom: "0.65rem" }}>
-                Triage Result:
+                Triage &amp; Doctor Suggestion:
               </div>
               <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem", fontSize: "0.86rem" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
@@ -212,13 +231,21 @@ export function PatientDashboardPage() {
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                   <span style={{ width: 9, height: 9, borderRadius: "50%", background: "#ef4444" }} />
-                  <strong>Urgent in-person visit</strong>
+                  <strong style={{ color: triage.level.includes("Urgent") ? "#dc2626" : "#0C2454" }}>Urgent in-person visit</strong>
                 </div>
               </div>
             </div>
-            <div style={{ fontSize: "0.82rem", color: "#3d5575", marginTop: "0.75rem" }}>
-              Route to: <strong>{triage.routeTo}</strong>
+            <div style={{ fontSize: "0.83rem", color: "#3d5575", marginTop: "0.75rem" }}>
+              Recommended Doctor: <strong style={{ color: "#075b67" }}>{triage.routeTo}</strong>
             </div>
+            <button
+              type="button"
+              className="vb-btn-outline-rect"
+              style={{ marginTop: "0.5rem", fontSize: "0.76rem", padding: "0.35rem 0.65rem" }}
+              onClick={() => navigate("/patient/find-doctors")}
+            >
+              Find {triage.routeTo} →
+            </button>
           </div>
 
           <div
@@ -233,18 +260,30 @@ export function PatientDashboardPage() {
             }}
           >
             <div>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", fontWeight: 700, fontSize: "0.9rem", marginBottom: "0.5rem" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", fontWeight: 700, fontSize: "0.9rem", marginBottom: "0.45rem" }}>
                 <FileText size={16} color="#0b848c" />
-                <span>Smart Report Summarizer</span>
+                <span>AI Clinical Guidance &amp; Precautions</span>
               </div>
-              <p style={{ fontSize: "0.84rem", color: "#364f70", lineHeight: 1.5 }}>
+              <p style={{ fontSize: "0.83rem", color: "#274166", lineHeight: 1.55, marginBottom: "0.55rem" }}>
                 {triage.summary}
               </p>
+              {Array.isArray(triage.precautions) && triage.precautions.length > 0 && (
+                <div style={{ background: "#ffffff", borderRadius: 10, padding: "0.55rem 0.7rem", border: "1px solid #dfedf6" }}>
+                  <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#075b67", marginBottom: 4 }}>
+                    Precautions to Maintain:
+                  </div>
+                  <ul style={{ paddingLeft: "1rem", margin: 0, fontSize: "0.78rem", color: "#364f70", display: "flex", flexDirection: "column", gap: 3 }}>
+                    {triage.precautions.slice(0, 3).map((p) => (
+                      <li key={p}>{p}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
             <button
               type="button"
               className="vb-btn-outline-rect"
-              style={{ alignSelf: "flex-end", marginTop: "0.5rem", fontSize: "0.78rem" }}
+              style={{ alignSelf: "flex-end", marginTop: "0.55rem", fontSize: "0.78rem" }}
               onClick={() => navigate("/patient/ai-assistant")}
             >
               Open Full Assistant →

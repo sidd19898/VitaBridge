@@ -132,6 +132,18 @@ export function attachTeleconsultSocket(httpServer) {
       socket.to(roomId).emit("call-ended");
     });
 
+    socket.on("session-ended", ({ roomId, endedBy, endedByName, appointmentId }) => {
+      if (!roomId) return;
+      activeCallsByRoom.delete(roomId);
+      io.to(roomId).emit("session-ended", {
+        roomId,
+        endedBy: endedBy || socket.data.role || "doctor",
+        endedByName: endedByName || socket.data.userName || "Participant",
+        appointmentId: appointmentId || "",
+        endedAt: new Date().toISOString(),
+      });
+    });
+
     socket.on("webrtc-offer", ({ roomId, offer, callerName, callMode }) => {
       if (!roomId || !offer) return;
       activeCallsByRoom.set(roomId, {

@@ -108,7 +108,7 @@ export function EhrEntryModal({ modalState, onClose, onSave, busy = false }) {
                 required
                 value={form.title}
                 onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-                placeholder="e.g. Cardiac Follow-up"
+                placeholder="Enter primary diagnosis or visit title (e.g. Hypertension Follow-up)"
                 style={{ width: "100%", padding: "0.55rem 0.75rem", borderRadius: 9, border: "1px solid #cbdbe8" }}
               />
             </div>
@@ -135,7 +135,7 @@ export function EhrEntryModal({ modalState, onClose, onSave, busy = false }) {
                 rows={3}
                 value={form.summary}
                 onChange={(e) => setForm((f) => ({ ...f, summary: e.target.value }))}
-                placeholder="Clinical findings and follow-up guidance..."
+                placeholder="Enter key symptoms, clinical findings, vitals, and recommended follow-up instructions..."
                 style={{ width: "100%", padding: "0.55rem 0.75rem", borderRadius: 9, border: "1px solid #cbdbe8" }}
               />
             </div>
@@ -153,7 +153,7 @@ export function EhrEntryModal({ modalState, onClose, onSave, busy = false }) {
                 required
                 value={form.medicine}
                 onChange={(e) => setForm((f) => ({ ...f, medicine: e.target.value }))}
-                placeholder="e.g. Atorvastatin 10 mg"
+                placeholder="Enter full medicine name & form (e.g. Atorvastatin Tablet)"
                 style={{ width: "100%", padding: "0.55rem 0.75rem", borderRadius: 9, border: "1px solid #cbdbe8" }}
               />
             </div>
@@ -166,7 +166,7 @@ export function EhrEntryModal({ modalState, onClose, onSave, busy = false }) {
                   type="text"
                   value={form.dosage}
                   onChange={(e) => setForm((f) => ({ ...f, dosage: e.target.value }))}
-                  placeholder="10 mg"
+                  placeholder="Dose per intake (e.g. 10 mg / 1 tablet)"
                   style={{ width: "100%", padding: "0.55rem 0.75rem", borderRadius: 9, border: "1px solid #cbdbe8" }}
                 />
               </div>
@@ -178,7 +178,7 @@ export function EhrEntryModal({ modalState, onClose, onSave, busy = false }) {
                   type="text"
                   value={form.duration}
                   onChange={(e) => setForm((f) => ({ ...f, duration: e.target.value }))}
-                  placeholder="30 Days"
+                  placeholder="Course length (e.g. 30 Days)"
                   style={{ width: "100%", padding: "0.55rem 0.75rem", borderRadius: 9, border: "1px solid #cbdbe8" }}
                 />
               </div>
@@ -191,7 +191,7 @@ export function EhrEntryModal({ modalState, onClose, onSave, busy = false }) {
                 type="text"
                 value={form.frequency}
                 onChange={(e) => setForm((f) => ({ ...f, frequency: e.target.value }))}
-                placeholder="Once Daily at Bedtime"
+                placeholder="Schedule & timing (e.g. Once daily after dinner, 1-0-1)"
                 style={{ width: "100%", padding: "0.55rem 0.75rem", borderRadius: 9, border: "1px solid #cbdbe8" }}
               />
             </div>
@@ -209,7 +209,7 @@ export function EhrEntryModal({ modalState, onClose, onSave, busy = false }) {
                 required
                 value={form.name}
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                placeholder="e.g. Penicillin"
+                placeholder="Enter specific trigger or substance (e.g. Penicillin, Peanuts, Dust Mites)"
                 style={{ width: "100%", padding: "0.55rem 0.75rem", borderRadius: 9, border: "1px solid #cbdbe8" }}
               />
             </div>
@@ -235,7 +235,7 @@ export function EhrEntryModal({ modalState, onClose, onSave, busy = false }) {
                 type="text"
                 value={form.notes}
                 onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
-                placeholder="Reaction details or precautions"
+                placeholder="Describe reaction symptoms & emergency precautions (e.g. Skin rash / swelling — avoid beta-lactams)"
                 style={{ width: "100%", padding: "0.55rem 0.75rem", borderRadius: 9, border: "1px solid #cbdbe8" }}
               />
             </div>

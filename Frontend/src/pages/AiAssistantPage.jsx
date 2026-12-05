@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { motion } from "framer-motion";
 import {
   Sparkles,
   Lock,
@@ -17,6 +18,8 @@ import {
   Star,
   Calendar,
   MessageSquare,
+  Plus,
+  ShieldAlert,
   X,
 } from "lucide-react";
 import { PortalLayout } from "../components/PortalLayout";
@@ -24,6 +27,13 @@ import { DoctorAvatar } from "../components/DoctorAvatar";
 import { DoctorReviewsModal } from "../components/DoctorReviewsModal";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
+
+const DEFAULT_QUICK_PROMPTS = [
+  "Skin rash and itching since yesterday",
+  "Chest tightness and high blood pressure",
+  "Persistent headache and fatigue",
+  "Summarize my cholesterol & ECG report",
+];
 
 const INITIAL_THREAD = [
   {
@@ -33,11 +43,18 @@ const INITIAL_THREAD = [
   },
   {
     sender: "ai",
-    intro: "Based on your symptoms, you may have a common viral infection. Here's what you can do:",
-    bullets: ["Rest and stay hydrated", "Take paracetamol if needed", "Monitor your temperature"],
+    intro: "Based on your symptoms, you may have a mild upper respiratory viral infection.",
+    detailedSummary:
+      "Most mild fevers accompanied by a dry or productive cough are caused by common seasonal viral infections that settle within 3 to 5 days with proper rest and hydration. Keep track of your body temperature morning and evening, sip warm fluids or oral rehydration solutions regularly, and eat light warm meals to support recovery.",
+    bullets: ["Rest and stay well hydrated", "Monitor temperature twice daily", "Use paracetamol only as directed if fever causes discomfort"],
+    precautions: [
+      "Avoid taking unprescribed antibiotics or combining duplicate cold medicines.",
+      "Wear a mask around vulnerable family members and wash hands frequently.",
+      "Seek urgent care if fever exceeds 102°F or breathing becomes difficult.",
+    ],
     triage: "Self-care / Tele-consult",
     recommendedSpecialty: "General Physician",
-    closing: "If symptoms persist for more than 3 days or worsen, please consult a doctor.",
+    closing: "If symptoms persist beyond 3 days or worsen, consult a General Physician.",
     time: "9:16 AM",
   },
 ];
@@ -49,6 +66,22 @@ export function AiAssistantPage() {
   const [input, setInput] = useState("");
   const [symptomInput, setSymptomInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [highlightIndex, setHighlightIndex] = useState(-1);
+
+  // Custom quick symptom prompts
+  const [quickPrompts, setQuickPrompts] = useState(() => {
+    try {
+      const saved = localStorage.getItem("vb_quick_prompts");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_QUICK_PROMPTS;
+  });
+  const [newQuickPrompt, setNewQuickPrompt] = useState("");
 
   // Report uploader modal state
   const [reportModalOpen, setReportModalOpen] = useState(false);
@@ -63,14 +96,21 @@ export function AiAssistantPage() {
   const [recLoading, setRecLoading] = useState(false);
   const [reviewDoc, setReviewDoc] = useState(null);
 
-  const chatEndRef = useRef(null);
+  const chatBoxRef = useRef(null);
+  const bestDoctorsRef = useRef(null);
   const fileInputRef = useRef(null);
 
+  // Scroll ONLY inside the chat message container — never pull the page away to the bottom section!
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (chatBoxRef.current) {
+      chatBoxRef.current.scrollTo({
+        top: chatBoxRef.current.scrollHeight,
+        behavior: "smooth",
+      });
+    }
   }, [thread.length, loading]);
 
-  async function findBestDoctors(issueText = issueQuery, spec = specialtyFilter) {
+  async function findBestDoctors(issueText = issueQuery, spec = specialtyFilter, scrollIntoView = false) {
     setRecLoading(true);
     try {
       const res = await api.recommendDoctorsByAi({
@@ -79,6 +119,11 @@ export function AiAssistantPage() {
       });
       setRecommendedDoctors(res.data?.doctors || []);
       setTargetSpecialty(res.data?.targetSpecialty || "");
+      if (scrollIntoView) {
+        setTimeout(() => {
+          bestDoctorsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 120);
+      }
     } catch {
       // ignore
     } finally {
@@ -87,8 +132,20 @@ export function AiAssistantPage() {
   }
 
   useEffect(() => {
-    findBestDoctors("general health checkup", "All Specialties");
+    findBestDoctors("general health checkup", "All Specialties", false);
   }, []);
+
+  function handleAddQuickPrompt(e) {
+    e.preventDefault();
+    const cleaned = newQuickPrompt.trim();
+    if (!cleaned) return;
+    const updated = quickPrompts.includes(cleaned)
+      ? quickPrompts
+      : [cleaned, ...quickPrompts];
+    setQuickPrompts(updated);
+    localStorage.setItem("vb_quick_prompts", JSON.stringify(updated));
+    setNewQuickPrompt("");
+  }
 
   async function sendPrompt(text, mode = "chat", extraReportText = "") {
     if (!text.trim() && !extraReportText.trim()) return;
@@ -116,24 +173,30 @@ export function AiAssistantPage() {
         reportText: extraReportText,
       });
       const reply = res.reply || {};
-      setThread((prev) => [
-        ...prev,
-        {
-          sender: "ai",
-          intro: reply.intro || "Here is your guidance:",
-          bullets: reply.bullets || [],
-          triage: reply.triage || "",
-          recommendedSpecialty: reply.recommendedSpecialty || reply.routeTo || "",
-          closing: reply.closing || "",
-          source: reply.source || "",
-          time: now,
-        },
-      ]);
+      setThread((prev) => {
+        const nextList = [
+          ...prev,
+          {
+            sender: "ai",
+            intro: reply.intro || "Here is your guidance:",
+            detailedSummary: reply.detailedSummary || "",
+            bullets: reply.bullets || [],
+            precautions: reply.precautions || [],
+            triage: reply.triage || "",
+            recommendedSpecialty: reply.recommendedSpecialty || reply.routeTo || "",
+            closing: reply.closing || "",
+            source: reply.source || "",
+            time: now,
+          },
+        ];
+        setHighlightIndex(nextList.length - 1);
+        return nextList;
+      });
 
-      // Automatically refresh best doctor recommendations matching the patient's described issue
+      // Silently update best-doctor list in the background without scrolling the page away
       if (mode !== "report" && text.trim()) {
         setIssueQuery(text.trim());
-        findBestDoctors(text.trim(), "All Specialties");
+        findBestDoctors(text.trim(), "All Specialties", false);
       }
     } catch (err) {
       setThread((prev) => [
@@ -142,6 +205,7 @@ export function AiAssistantPage() {
           sender: "ai",
           intro: err.message || "Unable to reach AI Doctor right now. Please try again.",
           bullets: [],
+          precautions: [],
           closing: "",
           time: now,
         },
@@ -195,7 +259,7 @@ export function AiAssistantPage() {
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "0.85fr 1.35fr", gap: "1.25rem", marginBottom: "1.35rem" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "0.88fr 1.32fr", gap: "1.25rem", marginBottom: "1.35rem" }}>
         {/* Left Tools Column */}
         <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
           <div
@@ -289,18 +353,34 @@ export function AiAssistantPage() {
             </button>
           </div>
 
+          {/* Quick Symptom Prompts + Add Custom Prompt */}
           <div className="vb-card" style={{ padding: "1.1rem" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", fontWeight: 700, marginBottom: "0.7rem" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", fontWeight: 700, marginBottom: "0.65rem" }}>
               <Lightbulb size={18} color="#0b848c" />
               <span>Quick Symptom Prompts</span>
             </div>
+
+            <form onSubmit={handleAddQuickPrompt} style={{ display: "flex", gap: "0.4rem", marginBottom: "0.75rem" }}>
+              <input
+                type="text"
+                placeholder="Add custom symptom prompt..."
+                value={newQuickPrompt}
+                onChange={(e) => setNewQuickPrompt(e.target.value)}
+                style={{
+                  flex: 1,
+                  border: "1px solid #d5e3ef",
+                  borderRadius: 9,
+                  padding: "0.42rem 0.65rem",
+                  fontSize: "0.8rem",
+                }}
+              />
+              <button type="submit" className="vb-btn-primary-rect" style={{ padding: "0.42rem 0.7rem", fontSize: "0.78rem" }}>
+                <Plus size={14} /> Add
+              </button>
+            </form>
+
             <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
-              {[
-                "Skin rash and itching since yesterday",
-                "Chest tightness and high blood pressure",
-                "Persistent headache and fatigue",
-                "Summarize my cholesterol & ECG report",
-              ].map((q) => (
+              {quickPrompts.map((q) => (
                 <button
                   key={q}
                   type="button"
@@ -366,7 +446,7 @@ export function AiAssistantPage() {
                 <div>
                   <h3 style={{ fontSize: "1.06rem" }}>VitaBridge AI Doctor</h3>
                   <div style={{ fontSize: "0.8rem", color: "#526a88" }}>
-                    Free AI medical assistant · Instant symptom triage &amp; specialist routing
+                    Free AI medical assistant · Detailed guidance &amp; preventive precautions
                   </div>
                 </div>
               </div>
@@ -374,16 +454,28 @@ export function AiAssistantPage() {
                 type="button"
                 className="vb-btn-outline-rect"
                 title="Clear conversation"
-                onClick={() => setThread(INITIAL_THREAD)}
+                onClick={() => {
+                  setThread(INITIAL_THREAD);
+                  setHighlightIndex(-1);
+                }}
               >
                 <Trash2 size={16} />
               </button>
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: "1rem", maxHeight: 370, overflowY: "auto", paddingRight: 4 }}>
+            <div
+              ref={chatBoxRef}
+              style={{ display: "flex", flexDirection: "column", gap: "1rem", maxHeight: 430, overflowY: "auto", paddingRight: 4 }}
+            >
               {thread.map((msg, idx) =>
                 msg.sender === "user" ? (
-                  <div key={idx} style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: "0.6rem" }}>
+                  <motion.div
+                    key={idx}
+                    initial={{ opacity: 0, x: 16 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ duration: 0.28 }}
+                    style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: "0.6rem" }}
+                  >
                     <div style={{ textAlign: "right" }}>
                       <div
                         style={{
@@ -399,9 +491,15 @@ export function AiAssistantPage() {
                       <div style={{ fontSize: "0.72rem", color: "#64748b", marginTop: 3 }}>{msg.time}</div>
                     </div>
                     <DoctorAvatar id="siddhant" size={34} rounded="50%" />
-                  </div>
+                  </motion.div>
                 ) : (
-                  <div key={idx} style={{ display: "flex", alignItems: "flex-start", gap: "0.65rem" }}>
+                  <motion.div
+                    key={idx}
+                    initial={{ opacity: 0, y: 14, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+                    style={{ display: "flex", alignItems: "flex-start", gap: "0.65rem" }}
+                  >
                     <div
                       style={{
                         width: 34,
@@ -417,17 +515,27 @@ export function AiAssistantPage() {
                     </div>
                     <div
                       style={{
-                        background: "#f3f7fc",
-                        border: "1px solid #e3edf7",
+                        background:
+                          highlightIndex === idx
+                            ? "linear-gradient(135deg, #eefbfc 0%, #f4f9fe 100%)"
+                            : "#f3f7fc",
+                        border:
+                          highlightIndex === idx
+                            ? "2px solid #0b848c"
+                            : "1px solid #e3edf7",
+                        boxShadow:
+                          highlightIndex === idx
+                            ? "0 10px 26px rgba(11, 132, 140, 0.14)"
+                            : "none",
                         borderRadius: 16,
-                        padding: "0.95rem 1.1rem",
-                        maxWidth: "85%",
+                        padding: "1rem 1.15rem",
+                        maxWidth: "88%",
                         fontSize: "0.9rem",
                         color: "#0C2454",
                       }}
                     >
                       {(msg.triage || msg.recommendedSpecialty) && (
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginBottom: "0.5rem" }}>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", marginBottom: "0.55rem" }}>
                           {msg.triage && (
                             <span style={{ background: "#dcfce7", color: "#166534", fontSize: "0.72rem", fontWeight: 700, padding: "0.15rem 0.55rem", borderRadius: 9999 }}>
                               Triage: {msg.triage}
@@ -435,14 +543,19 @@ export function AiAssistantPage() {
                           )}
                           {msg.recommendedSpecialty && (
                             <span style={{ background: "#e0f2fe", color: "#0369a1", fontSize: "0.72rem", fontWeight: 700, padding: "0.15rem 0.55rem", borderRadius: 9999 }}>
-                              Suggested: {msg.recommendedSpecialty}
+                              Suggested Doctor: {msg.recommendedSpecialty}
                             </span>
                           )}
                         </div>
                       )}
-                      <p style={{ marginBottom: "0.55rem", lineHeight: 1.45 }}>{msg.intro}</p>
+                      <p style={{ fontWeight: 600, marginBottom: "0.45rem", lineHeight: 1.45 }}>{msg.intro}</p>
+                      {msg.detailedSummary && (
+                        <p style={{ color: "#274166", lineHeight: 1.58, marginBottom: "0.65rem", fontSize: "0.88rem" }}>
+                          {msg.detailedSummary}
+                        </p>
+                      )}
                       {msg.bullets?.length > 0 && (
-                        <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: "0.38rem", marginBottom: "0.6rem" }}>
+                        <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: "0.38rem", marginBottom: "0.65rem" }}>
                           {msg.bullets.map((b) => (
                             <li key={b} style={{ display: "flex", alignItems: "flex-start", gap: "0.45rem" }}>
                               <CheckCircle2 size={15} color="#10b981" style={{ marginTop: 2, flexShrink: 0 }} />
@@ -451,18 +564,44 @@ export function AiAssistantPage() {
                           ))}
                         </ul>
                       )}
+                      {msg.precautions?.length > 0 && (
+                        <div
+                          style={{
+                            background: "#fffbeb",
+                            border: "1px solid #fde68a",
+                            borderRadius: 10,
+                            padding: "0.55rem 0.75rem",
+                            marginBottom: "0.6rem",
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: 5, fontSize: "0.78rem", fontWeight: 700, color: "#92400e", marginBottom: 4 }}>
+                            <ShieldAlert size={14} color="#d97706" /> Precautions &amp; Quick Steps to Avoid Complications
+                          </div>
+                          <ul style={{ paddingLeft: "1rem", margin: 0, fontSize: "0.81rem", color: "#78350f", display: "flex", flexDirection: "column", gap: 3 }}>
+                            {msg.precautions.map((p) => (
+                              <li key={p}>{p}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                       {msg.closing && <p style={{ color: "#274166", lineHeight: 1.45 }}>{msg.closing}</p>}
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 8 }}>
                         {msg.recommendedSpecialty ? (
                           <button
                             type="button"
-                            onClick={() => findBestDoctors(msg.recommendedSpecialty, msg.recommendedSpecialty)}
+                            onClick={() => {
+                              setSpecialtyFilter(msg.recommendedSpecialty);
+                              setIssueQuery(msg.recommendedSpecialty);
+                              findBestDoctors(msg.recommendedSpecialty, msg.recommendedSpecialty, true);
+                            }}
                             style={{
                               border: "none",
-                              background: "transparent",
-                              color: "#0b848c",
+                              background: "#e1f5f6",
+                              color: "#075b67",
                               fontWeight: 700,
                               fontSize: "0.78rem",
+                              padding: "0.28rem 0.7rem",
+                              borderRadius: 9999,
                               cursor: "pointer",
                             }}
                           >
@@ -472,15 +611,19 @@ export function AiAssistantPage() {
                         <span style={{ fontSize: "0.72rem", color: "#64748b" }}>{msg.time}</span>
                       </div>
                     </div>
-                  </div>
+                  </motion.div>
                 )
               )}
               {loading && (
-                <div style={{ fontSize: "0.85rem", color: "#0b848c", fontWeight: 600 }}>
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: [0.4, 1, 0.4] }}
+                  transition={{ duration: 1.2, repeat: Infinity }}
+                  style={{ fontSize: "0.85rem", color: "#0b848c", fontWeight: 600 }}
+                >
                   AI Doctor is analyzing your health concern...
-                </div>
+                </motion.div>
               )}
-              <div ref={chatEndRef} />
             </div>
           </div>
 
@@ -543,7 +686,7 @@ export function AiAssistantPage() {
       </div>
 
       {/* Find Best Doctor for Treatment (Qualification + Patient Reviews) */}
-      <div className="vb-card" style={{ padding: "1.3rem 1.45rem" }}>
+      <div ref={bestDoctorsRef} className="vb-card" style={{ padding: "1.3rem 1.45rem" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem", marginBottom: "1rem" }}>
           <div>
             <h2 style={{ fontSize: "1.25rem", fontWeight: 800, color: "#0C2454", display: "flex", alignItems: "center", gap: 8 }}>
@@ -564,7 +707,7 @@ export function AiAssistantPage() {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            findBestDoctors(issueQuery, specialtyFilter);
+            findBestDoctors(issueQuery, specialtyFilter, false);
           }}
           style={{ display: "grid", gridTemplateColumns: "1fr auto auto", gap: "0.65rem", marginBottom: "1.15rem" }}
         >
@@ -582,7 +725,10 @@ export function AiAssistantPage() {
           />
           <select
             value={specialtyFilter}
-            onChange={(e) => setSpecialtyFilter(e.target.value)}
+            onChange={(e) => {
+              setSpecialtyFilter(e.target.value);
+              findBestDoctors(issueQuery, e.target.value, false);
+            }}
             style={{
               border: "1px solid #cbdbe8",
               borderRadius: 10,
@@ -603,8 +749,10 @@ export function AiAssistantPage() {
 
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "1rem" }}>
           {recommendedDoctors.map((doc, index) => (
-            <div
+            <motion.div
               key={doc._id || doc.name}
+              whileHover={{ y: -4 }}
+              transition={{ type: "spring", stiffness: 280, damping: 22 }}
               style={{
                 border: index === 0 ? "1.5px solid #0b848c" : "1px solid #dcebf5",
                 background: index === 0 ? "#f4fbfc" : "#ffffff",
@@ -680,7 +828,7 @@ export function AiAssistantPage() {
                   <Calendar size={13} /> Book Now
                 </button>
               </div>
-            </div>
+            </motion.div>
           ))}
         </div>
       </div>
@@ -766,7 +914,7 @@ export function AiAssistantPage() {
         doctor={reviewDoc}
         user={user}
         onClose={() => setReviewDoc(null)}
-        onReviewSubmitted={() => findBestDoctors(issueQuery, specialtyFilter)}
+        onReviewSubmitted={() => findBestDoctors(issueQuery, specialtyFilter, false)}
       />
     </PortalLayout>
   );

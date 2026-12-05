@@ -56,6 +56,25 @@ const appointmentSchema = new mongoose.Schema(
     },
     cancelledAt: { type: Date, default: null },
     cancellationMessage: { type: String, default: "" },
+    completedBy: {
+      type: String,
+      enum: ["", "patient", "doctor"],
+      default: "",
+    },
+    completedAt: { type: Date, default: null },
+    rescheduledReason: { type: String, default: "" },
+    rescheduledAt: { type: Date, default: null },
+    previousSchedule: { type: String, default: "" },
+    rescheduledNotice: { type: String, default: "" },
+    consultationNotes: [
+      {
+        authorRole: { type: String, enum: ["patient", "doctor"], default: "patient" },
+        authorName: { type: String, default: "" },
+        text: { type: String, required: true },
+        mode: { type: String, default: "" },
+        savedAt: { type: Date, default: Date.now },
+      },
+    ],
   },
   { timestamps: true }
 );

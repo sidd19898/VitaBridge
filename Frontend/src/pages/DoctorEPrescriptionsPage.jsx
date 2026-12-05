@@ -318,7 +318,7 @@ export function DoctorEPrescriptionsPage() {
         <div>
           <h1 className="vb-page-title">E-Prescriptions</h1>
           <p className="vb-page-subtitle">
-            MoHFW Telemedicine Guidelines (Annexure 2) Compliant Prescribing
+            Quick, clear digital prescriptions synced with patient records
           </p>
         </div>
         <div className="vb-security-pill-compact">
@@ -422,7 +422,7 @@ export function DoctorEPrescriptionsPage() {
             >
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.55rem", flexWrap: "wrap", gap: "0.4rem" }}>
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: "0.78rem", fontWeight: 700, color: "#0a7d77", textTransform: "uppercase", letterSpacing: "0.03em" }}>
-                  <Lock size={13} /> Auto-Fetched MoHFW Annexure 2 Metadata (Read-Only)
+                  <Lock size={13} /> Doctor &amp; Patient Details (Auto-Filled)
                 </span>
                 <button
                   type="button"
@@ -436,7 +436,7 @@ export function DoctorEPrescriptionsPage() {
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.55rem 0.9rem", fontSize: "0.8rem", color: "#1e293b" }}>
                 <div>
-                  <strong>RMP:</strong> {autoFetched.doctorName} ({autoFetched.qualifications})
+                  <strong>Doctor:</strong> {autoFetched.doctorName} ({autoFetched.qualifications})
                   <div style={{ color: "#475569", marginTop: 2 }}>
                     <strong>Reg. No.:</strong>{" "}
                     {autoFetched.registrationNumber || (
@@ -487,9 +487,9 @@ export function DoctorEPrescriptionsPage() {
             <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
               <div>
                 <label style={{ display: "block", fontWeight: 700, fontSize: "0.88rem", marginBottom: "0.3rem" }}>
-                  Provisional / Confirmed Diagnosis <span style={{ color: "#dc2626" }}>*</span>{" "}
+                  Main Diagnosis <span style={{ color: "#dc2626" }}>*</span>{" "}
                   <span style={{ fontWeight: 500, fontSize: "0.75rem", color: "#0b848c" }}>
-                    (Synced two-way with Consultations dashboard)
+                    (Synced with Consultations)
                   </span>
                 </label>
                 <input
@@ -503,7 +503,7 @@ export function DoctorEPrescriptionsPage() {
                       updateConsultationDraft(patient.patientCode, { diagnosis: val });
                     }
                   }}
-                  placeholder="Enter primary provisional or confirmed diagnosis..."
+                  placeholder="Enter main diagnosis (e.g. Viral Fever, Mild Hypertension)..."
                   style={{
                     width: "100%",
                     border: "1px solid #cbdbe8",
@@ -518,7 +518,7 @@ export function DoctorEPrescriptionsPage() {
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "0.75rem" }}>
                 <div>
                   <label style={{ display: "block", fontWeight: 700, fontSize: "0.86rem", marginBottom: "0.3rem" }}>
-                    Chief Complaints &amp; History
+                    Symptoms &amp; History
                   </label>
                   <textarea
                     rows={2}
@@ -537,7 +537,7 @@ export function DoctorEPrescriptionsPage() {
                 </div>
                 <div>
                   <label style={{ display: "block", fontWeight: 700, fontSize: "0.86rem", marginBottom: "0.3rem" }}>
-                    Relevant Clinical Findings
+                    Examination Notes
                   </label>
                   <textarea
                     rows={2}
@@ -566,7 +566,7 @@ export function DoctorEPrescriptionsPage() {
               <div>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.45rem" }}>
                   <label style={{ fontWeight: 700, fontSize: "0.88rem" }}>
-                    Rx — Prescribed Medications <span style={{ fontWeight: 500, fontSize: "0.76rem", color: "#526a88" }}>(Auto-UPPERCASE · Schedule X / NDPS blocked)</span>
+                    Medicines <span style={{ fontWeight: 500, fontSize: "0.76rem", color: "#526a88" }}>(Restricted drugs blocked automatically)</span>
                   </label>
                   <button
                     type="button"
@@ -613,7 +613,7 @@ export function DoctorEPrescriptionsPage() {
                         >
                           <input
                             type="text"
-                            placeholder="GENERIC MEDICINE NAME"
+                            placeholder="Medicine Name (e.g. PARACETAMOL)"
                             value={med.medicineName}
                             onChange={(e) => updateMedicine(idx, "medicineName", e.target.value)}
                             style={{ border: "1px solid #cbdbe8", borderRadius: 8, padding: "0.45rem 0.65rem", fontSize: "0.82rem", fontWeight: 700 }}
@@ -707,7 +707,7 @@ export function DoctorEPrescriptionsPage() {
                 </div>
                 <div>
                   <label style={{ display: "block", fontWeight: 700, fontSize: "0.85rem", marginBottom: "0.3rem" }}>
-                    Recommended Investigations <span style={{ fontWeight: 400, color: "#64748b" }}>(Optional)</span>
+                    Lab Tests / Scans <span style={{ fontWeight: 400, color: "#64748b" }}>(Optional)</span>
                   </label>
                   <textarea
                     rows={2}
@@ -721,7 +721,7 @@ export function DoctorEPrescriptionsPage() {
 
               <div>
                 <label style={{ display: "block", fontWeight: 700, fontSize: "0.85rem", marginBottom: "0.3rem" }}>
-                  Red-Flag Warnings
+                  Emergency Warning Signs
                 </label>
                 <textarea
                   rows={2}

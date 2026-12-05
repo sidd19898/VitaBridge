@@ -19,8 +19,11 @@ import {
   X,
 } from "lucide-react";
 import { BrandLogo } from "./BrandLogo";
+import { PageTransition } from "./PageTransition";
 import { useAuth } from "../context/AuthContext";
 import { getAuthToken } from "../utils/sessionStore";
+import { api } from "../services/api";
+import { getActiveDoctorName } from "../utils/doctorUtils";
 
 const PATIENT_NAV = [
   { to: "/patient/dashboard", label: "Dashboard", icon: Home },
@@ -43,6 +46,16 @@ export function PortalLayout({ mode = "patient", children }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [supportModal, setSupportModal] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [seenNotifIds, setSeenNotifIds] = useState(() => {
+    try {
+      const saved = localStorage.getItem(`vb_seen_notifs_${mode}`);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
 
   const hasToken = Boolean(getAuthToken());
   const userRoles = Array.isArray(user?.roles) && user.roles.length
@@ -88,6 +101,112 @@ export function PortalLayout({ mode = "patient", children }) {
   useEffect(() => {
     setImgFailed(false);
   }, [avatarSrc]);
+
+  useEffect(() => {
+    if (wrongPortal) return;
+    let active = true;
+    const doctorName = getActiveDoctorName(user);
+    const patientCode = user?.patientCode || "VB-2024-8821";
+    const query = mode === "doctor" ? { doctorName } : { patientCode };
+
+    async function loadNotifs() {
+      try {
+        const res = await api.getAppointments(query);
+        if (!active) return;
+        const appts = res.data || [];
+        const items = [];
+        if (mode === "doctor") {
+          for (const a of appts) {
+            if (a.status === "Pending") {
+              items.push({
+                id: `pending-${a._id}`,
+                title: "New Appointment Request",
+                detail: `${a.patientName || a.patientCode} • ${a.mode || "Video"} (${a.dateLabel || a.dateIso} ${a.timeSlot || ""})`,
+                tone: "#d97706",
+                bg: "#fffbeb",
+                to: "/doctor/consultations",
+              });
+            }
+            if (a.status === "Cancelled" || a.doctorNotice) {
+              items.push({
+                id: `cancel-${a._id}-${a.cancelledAt || a.updatedAt || ""}`,
+                title: "Appointment Cancelled by Patient",
+                detail: a.doctorNotice || `${a.patientName || a.patientCode} cancelled (${a.dateLabel || a.dateIso}).`,
+                tone: "#dc2626",
+                bg: "#fef2f2",
+                to: "/doctor/consultations",
+              });
+            }
+            if (a.rescheduledNotice || a.rescheduledReason) {
+              items.push({
+                id: `resched-${a._id}-${a.rescheduledAt || ""}`,
+                title: "Appointment Rescheduled",
+                detail: a.rescheduledNotice || `${a.patientName || a.patientCode}: ${a.rescheduledReason || "Updated slot"}`,
+                tone: "#1d6fb8",
+                bg: "#eff6ff",
+                to: "/doctor/consultations",
+              });
+            }
+          }
+        } else {
+          for (const a of appts) {
+            if (a.patientNotice) {
+              items.push({
+                id: `pnotice-${a._id}-${a.updatedAt || ""}`,
+                title: "Queue / Slot Update",
+                detail: a.patientNotice,
+                tone: "#0d9488",
+                bg: "#f0fdfa",
+                to: "/patient/telemedicine",
+              });
+            }
+            if (a.status === "Confirmed") {
+              items.push({
+                id: `conf-${a._id}`,
+                title: `Confirmed: ${a.doctorName}`,
+                detail: `${a.dateLabel || a.dateIso} • ${a.timeSlot || ""} (${a.mode || "Video Call"})`,
+                tone: "#0a7d77",
+                bg: "#e5f6f4",
+                to: "/patient/telemedicine",
+              });
+            }
+            if (a.status === "Refunded" || a.paymentStatus === "Refunded") {
+              items.push({
+                id: `refund-${a._id}`,
+                title: "Refund Processed",
+                detail: `${a.doctorName}: ${a.mode || "Appointment"} refunded to original payment method.`,
+                tone: "#2563eb",
+                bg: "#eff6ff",
+                to: "/patient/telemedicine",
+              });
+            }
+          }
+        }
+        setNotifications(items.slice(0, 12));
+      } catch {
+        // Keep header clean on background polling failure
+      }
+    }
+
+    loadNotifs();
+    const timer = setInterval(loadNotifs, 20000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [mode, user?.name, user?.patientCode, wrongPortal]);
+
+  const unreadNotifs = notifications.filter((n) => !seenNotifIds.includes(n.id));
+
+  function markNotifsRead(idsToMark) {
+    const merged = Array.from(new Set([...seenNotifIds, ...idsToMark]));
+    setSeenNotifIds(merged);
+    try {
+      localStorage.setItem(`vb_seen_notifs_${mode}`, JSON.stringify(merged));
+    } catch {
+      // Ignore storage quota issues
+    }
+  }
 
   if (wrongPortal) {
     return null;
@@ -154,13 +273,17 @@ export function PortalLayout({ mode = "patient", children }) {
           <button
             type="button"
             aria-label="Notifications"
+            onClick={() => {
+              setNotifOpen((prev) => !prev);
+              setMenuOpen(false);
+            }}
             style={{
               position: "relative",
               width: 36,
               height: 36,
               borderRadius: "50%",
               border: "1px solid #e2e8f0",
-              background: "#f8fafc",
+              background: notifOpen ? "#e5f6f4" : "#f8fafc",
               display: "grid",
               placeItems: "center",
               cursor: "pointer",
@@ -169,18 +292,150 @@ export function PortalLayout({ mode = "patient", children }) {
             }}
           >
             <Bell size={17} />
-            <span
+            {unreadNotifs.length > 0 && (
+              <span
+                title={`${unreadNotifs.length} unread notification(s)`}
+                style={{
+                  position: "absolute",
+                  top: -2,
+                  right: -2,
+                  minWidth: 17,
+                  height: 17,
+                  padding: "0 4px",
+                  borderRadius: "999px",
+                  background: "#ef4444",
+                  color: "#fff",
+                  fontSize: "0.66rem",
+                  fontWeight: 700,
+                  display: "grid",
+                  placeItems: "center",
+                  border: "2px solid #ffffff",
+                }}
+              >
+                {unreadNotifs.length > 9 ? "9+" : unreadNotifs.length}
+              </span>
+            )}
+          </button>
+
+          {notifOpen && (
+            <div
               style={{
                 position: "absolute",
-                top: 6,
-                right: 7,
-                width: 8,
-                height: 8,
-                borderRadius: "50%",
-                background: "#ef4444",
+                top: "calc(100% + 10px)",
+                right: 46,
+                width: 330,
+                maxWidth: "calc(100vw - 24px)",
+                background: "#ffffff",
+                border: "1px solid #d7e3ee",
+                borderRadius: "14px",
+                boxShadow: "0 16px 36px rgba(12, 36, 84, 0.16)",
+                zIndex: 80,
+                overflow: "hidden",
               }}
-            />
-          </button>
+            >
+              <div
+                style={{
+                  padding: "0.75rem 0.9rem",
+                  borderBottom: "1px solid #e5eef6",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  background: "#f8fbfd",
+                }}
+              >
+                <strong style={{ fontSize: "0.9rem", color: "#0C2454" }}>
+                  Notifications ({unreadNotifs.length} new)
+                </strong>
+                {unreadNotifs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => markNotifsRead(notifications.map((n) => n.id))}
+                    style={{
+                      background: "transparent",
+                      border: "none",
+                      color: "#0A7D77",
+                      fontSize: "0.78rem",
+                      fontWeight: 600,
+                      cursor: "pointer",
+                    }}
+                  >
+                    Mark all read
+                  </button>
+                )}
+              </div>
+
+              <div style={{ maxHeight: 300, overflowY: "auto", padding: "0.5rem" }}>
+                {notifications.length === 0 ? (
+                  <p style={{ margin: "1rem 0.5rem", textAlign: "center", fontSize: "0.84rem", color: "#64748b" }}>
+                    No recent notifications. Everything is up to date.
+                  </p>
+                ) : (
+                  notifications.map((item) => {
+                    const isUnread = !seenNotifIds.includes(item.id);
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          markNotifsRead([item.id]);
+                          setNotifOpen(false);
+                          navigate(item.to);
+                        }}
+                        style={{
+                          width: "100%",
+                          textAlign: "left",
+                          border: "1px solid",
+                          borderColor: isUnread ? "#cde6e3" : "transparent",
+                          background: isUnread ? item.bg : "#ffffff",
+                          borderRadius: "10px",
+                          padding: "0.6rem 0.7rem",
+                          marginBottom: "0.35rem",
+                          cursor: "pointer",
+                          display: "grid",
+                          gap: "0.18rem",
+                        }}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
+                          <span style={{ fontSize: "0.82rem", fontWeight: 700, color: item.tone }}>
+                            {item.title}
+                          </span>
+                          {isUnread && (
+                            <span style={{ width: 7, height: 7, borderRadius: "50%", background: item.tone, flexShrink: 0 }} />
+                          )}
+                        </div>
+                        <span style={{ fontSize: "0.78rem", color: "#334155", lineHeight: 1.35 }}>
+                          {item.detail}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+
+              <div style={{ padding: "0.55rem 0.85rem", borderTop: "1px solid #e5eef6", background: "#f8fbfd" }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotifOpen(false);
+                    navigate(mode === "doctor" ? "/doctor/consultations" : "/patient/telemedicine");
+                  }}
+                  style={{
+                    width: "100%",
+                    border: "1px solid #0A7D77",
+                    background: "#ffffff",
+                    color: "#0A7D77",
+                    borderRadius: "8px",
+                    padding: "0.42rem",
+                    fontSize: "0.8rem",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  {mode === "doctor" ? "Open Consultations & Queue →" : "Open Upcoming Consultations →"}
+                </button>
+              </div>
+            </div>
+          )}
 
           <button
             type="button"
@@ -400,7 +655,9 @@ export function PortalLayout({ mode = "patient", children }) {
       )}
 
       <div className="vb-portal-body">
-        <main className="vb-main-panel">{children}</main>
+        <main className="vb-main-panel">
+          <PageTransition>{children}</PageTransition>
+        </main>
       </div>
 
       {supportModal && (

@@ -58,8 +58,6 @@ export function FindDoctorsPage() {
   const [specialty, setSpecialty] = useState("All Specialties");
   const [maxFee, setMaxFee] = useState("");
   const [availability, setAvailability] = useState("Availability");
-  const [facilityType, setFacilityType] = useState("Clinic vs Hospital");
-  const [language, setLanguage] = useState("Languages");
   const [selectedDoctor, setSelectedDoctor] = useState(null);
   const [bookingDoc, setBookingDoc] = useState(null);
   const [bookingStep, setBookingStep] = useState("details"); // "details" | "payment"
@@ -75,6 +73,7 @@ export function FindDoctorsPage() {
   const [queueSummary, setQueueSummary] = useState(null);
   const [bookingSuccess, setBookingSuccess] = useState("");
   const [apptRefreshKey, setApptRefreshKey] = useState(0);
+  const [patientAppointments, setPatientAppointments] = useState([]);
 
   const bookingDate = formatAppointmentDateLabel(bookingDateIso);
 
@@ -84,8 +83,6 @@ export function FindDoctorsPage() {
       specialty: overrides.specialty ?? specialty,
       maxFee: overrides.maxFee ?? maxFee,
       availability: overrides.availability ?? availability,
-      facilityType: overrides.facilityType ?? facilityType,
-      language: overrides.language ?? language,
     };
     const res = await api.getDoctors(params);
     const list = res.data || [];
@@ -108,8 +105,24 @@ export function FindDoctorsPage() {
     }
   }
 
+  function loadPatientAppointments() {
+    const pCode = user?.patientCode || "P00128";
+    api
+      .getAppointments({ patientCode: pCode })
+      .then((res) => {
+        const all = res.data || [];
+        const currentName = (user?.name || "").toLowerCase().trim();
+        const mine = currentName
+          ? all.filter((a) => (a.patientName || "").toLowerCase().trim() === currentName)
+          : all;
+        setPatientAppointments(mine);
+      })
+      .catch(() => {});
+  }
+
   useEffect(() => {
     fetchDoctors();
+    loadPatientAppointments();
     const pCode = user?.patientCode || "P00128";
     api
       .getRecordByCode(pCode)
@@ -119,7 +132,7 @@ export function FindDoctorsPage() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [apptRefreshKey]);
 
   useEffect(() => {
     if (!bookingDoc) {
@@ -344,60 +357,6 @@ export function FindDoctorsPage() {
           <option>Today</option>
           <option>Tomorrow</option>
         </select>
-
-        <select
-          value={facilityType}
-          onChange={(e) => {
-            setFacilityType(e.target.value);
-            fetchDoctors({ facilityType: e.target.value });
-          }}
-          style={{
-            background: "#ffffff",
-            border: "1px solid #d5e3ef",
-            borderRadius: 9999,
-            padding: "0.42rem 0.9rem",
-            fontSize: "0.84rem",
-            color: "#0C2454",
-          }}
-        >
-          <option>Clinic vs Hospital</option>
-          <option>Clinic</option>
-          <option>Hospital</option>
-        </select>
-
-        <select
-          value={language}
-          onChange={(e) => {
-            setLanguage(e.target.value);
-            fetchDoctors({ language: e.target.value });
-          }}
-          style={{
-            background: "#ffffff",
-            border: "1px solid #d5e3ef",
-            borderRadius: 9999,
-            padding: "0.42rem 0.9rem",
-            fontSize: "0.84rem",
-            color: "#0C2454",
-          }}
-        >
-          <option>Languages</option>
-          <option>English</option>
-          <option>Hindi</option>
-          <option>Marathi</option>
-        </select>
-
-        <span
-          style={{
-            background: "#ffffff",
-            border: "1px solid #d5e3ef",
-            borderRadius: 9999,
-            padding: "0.42rem 0.9rem",
-            fontSize: "0.84rem",
-            color: "#0C2454",
-          }}
-        >
-          Insurance Accepted ✓
-        </span>
       </div>
 
       {bookingSuccess && (
@@ -423,6 +382,7 @@ export function FindDoctorsPage() {
         patientCode={user?.patientCode || "P00128"}
         patientName={user?.name || ""}
         refreshKey={apptRefreshKey}
+        onCancelled={() => setApptRefreshKey((k) => k + 1)}
       />
 
       {/* Map + Doctors Split View */}
@@ -440,6 +400,7 @@ export function FindDoctorsPage() {
               );
             }}
             patientAddressDefault={patientSavedAddress}
+            showDirections
             height={365}
           />
         </div>
@@ -478,6 +439,11 @@ export function FindDoctorsPage() {
           ) : (
             doctors.map((doc) => {
               const isSelected = activePinDoc?._id === doc._id;
+              const docAppts = patientAppointments.filter(
+                (a) => (a.doctorName || "").toLowerCase() === (doc.name || "").toLowerCase()
+              );
+              const activeDocAppt = docAppts.find((a) => ["Confirmed", "Pending"].includes(a.status));
+              const completedDocAppt = docAppts.find((a) => a.status === "Completed");
               return (
                 <div
                   key={doc._id}
@@ -510,6 +476,42 @@ export function FindDoctorsPage() {
                         <span>{doc.distanceKm} km &nbsp;|&nbsp; {doc.clinic}</span>
                       </div>
                       <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                        {completedDocAppt && (
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              background: "#dcfce7",
+                              color: "#15803d",
+                              padding: "0.2rem 0.65rem",
+                              borderRadius: 9999,
+                              fontSize: "0.75rem",
+                              fontWeight: 700,
+                            }}
+                          >
+                            <CheckCircle2 size={13} /> Appointment &amp; Consultation Completed ({completedDocAppt.dateLabel})
+                          </span>
+                        )}
+                        {activeDocAppt && (
+                          <span
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              background: activeDocAppt.status === "Confirmed" ? "#dff4f6" : "#fef3c7",
+                              color: activeDocAppt.status === "Confirmed" ? "#075b67" : "#b45309",
+                              padding: "0.2rem 0.65rem",
+                              borderRadius: 9999,
+                              fontSize: "0.75rem",
+                              fontWeight: 700,
+                            }}
+                          >
+                            {activeDocAppt.status === "Confirmed"
+                              ? `Confirmed (${activeDocAppt.dateLabel})`
+                              : `Pending Approval (${activeDocAppt.dateLabel})`}
+                          </span>
+                        )}
                         {(doc.languages || []).map((lang) => (
                           <span
                             key={lang}
@@ -851,6 +853,7 @@ export function FindDoctorsPage() {
                       selectedDoctor={bookingDoc}
                       patientAddressDefault={patientSavedAddress}
                       compact
+                      showDirections={false}
                       height={195}
                     />
                   )}

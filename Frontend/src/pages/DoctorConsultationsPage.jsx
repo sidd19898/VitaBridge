@@ -11,6 +11,10 @@ import {
   Plus,
   X,
   Building2,
+  MapPin,
+  Clock,
+  Hash,
+  Calendar,
 } from "lucide-react";
 import { PortalLayout } from "../components/PortalLayout";
 import { AppointmentRequestsCard } from "../components/AppointmentRequestsCard";
@@ -80,6 +84,7 @@ export function DoctorConsultationsPage() {
   const [modalState, setModalState] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [decisionTarget, setDecisionTarget] = useState(null);
+  const [clinicDetailRow, setClinicDetailRow] = useState(null);
   const [ehrBusy, setEhrBusy] = useState(false);
 
   async function loadDashboardData(focusPatientCode = "") {
@@ -165,6 +170,10 @@ export function DoctorConsultationsPage() {
         refundAmount: a.refundAmount || 0,
         cancelledBy: a.cancelledBy || "",
         cancellationMessage: a.cancellationMessage || "",
+        rescheduledReason: a.rescheduledReason || "",
+        rescheduledNotice: a.rescheduledNotice || "",
+        clinicName: a.clinicName || "",
+        clinicAddress: a.clinicAddress || "",
         reason: latestVisit?.title || a.doctorSpecialty || "General Checkup",
         status: statusNorm,
       };
@@ -203,6 +212,9 @@ export function DoctorConsultationsPage() {
   const completedRows = consultationRows.filter((r) => r.status === "Completed");
   const patientCancelledRows = consultationRows.filter(
     (r) => r.status === "Cancelled" && (r.cancelledBy === "patient" || !r.cancelledBy)
+  );
+  const patientRescheduledRows = consultationRows.filter(
+    (r) => (r.rescheduledReason || r.rescheduledNotice) && r.status !== "Cancelled"
   );
   const nextSession = upcomingRows[0] || pendingRows[0] || null;
 
@@ -380,13 +392,32 @@ export function DoctorConsultationsPage() {
   }
 
   function openTelemedicineForRow(row) {
+    if (row.type === "physical") {
+      setClinicDetailRow(row);
+      return;
+    }
     const patientObj = row.patientRecord || {
       patientCode: row.patientCode,
       name: row.patientName,
     };
     navigate("/doctor/telemedicine", {
-      state: { patient: patientObj, preferredMode: row.type },
+      state: { patient: patientObj, preferredMode: row.type, appointmentId: row.id },
     });
+  }
+
+  async function handleCompletePhysicalVisit(row) {
+    if (!row?.id) return;
+    setEhrBusy(true);
+    try {
+      await api.updateAppointment(row.id, {
+        status: "Completed",
+        doctorName: currentDoctorName,
+      });
+      await loadDashboardData(row.patientCode || "");
+      setClinicDetailRow(null);
+    } finally {
+      setEhrBusy(false);
+    }
   }
 
   return (
@@ -521,6 +552,47 @@ export function DoctorConsultationsPage() {
                     {" "}Slot automatically reassigned to next patient in queue.
                   </span>
                 )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Patient Reschedule Notices Alert */}
+      {patientRescheduledRows.length > 0 && (
+        <div
+          className="vb-card"
+          style={{
+            padding: "0.9rem 1.2rem",
+            marginBottom: "1.15rem",
+            background: "#eff6ff",
+            border: "1px solid #bfdbfe",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.5rem", gap: "0.5rem" }}>
+            <strong style={{ color: "#1e3a8a", fontSize: "0.94rem", display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <Calendar size={17} color="#1d4ed8" /> Appointments Rescheduled by Patient
+            </strong>
+            <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#1e40af", background: "#dbeafe", padding: "0.18rem 0.6rem", borderRadius: 9999 }}>
+              {patientRescheduledRows.length} Updated
+            </span>
+          </div>
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
+            {patientRescheduledRows.slice(0, 3).map((r) => (
+              <div
+                key={`res-${r.id}`}
+                style={{
+                  background: "#ffffff",
+                  border: "1px solid #dbeafe",
+                  borderRadius: 10,
+                  padding: "0.55rem 0.8rem",
+                  fontSize: "0.82rem",
+                  color: "#1e3a8a",
+                }}
+              >
+                <strong>{r.patientName} ({r.patientCode})</strong> rescheduled {r.typeLabel} to{" "}
+                <strong>{r.dateTimeLabel}</strong>
+                {r.rescheduledReason ? ` — Reason: "${r.rescheduledReason}"` : "."}
               </div>
             ))}
           </div>
@@ -1005,6 +1077,140 @@ export function DoctorConsultationsPage() {
               {ehrSavedMsg && <div style={{ fontSize: "0.76rem", color: "#15803d", fontWeight: 600 }}>{ehrSavedMsg}</div>}
               {ehrErrorMsg && <div style={{ fontSize: "0.76rem", color: "#dc2626", fontWeight: 600 }}>{ehrErrorMsg}</div>}
             </form>
+          </div>
+        </div>
+      )}
+
+      {clinicDetailRow && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(12, 36, 84, 0.45)",
+            display: "grid",
+            placeItems: "center",
+            zIndex: 135,
+            padding: "1rem",
+          }}
+        >
+          <div className="vb-card" style={{ maxWidth: 520, width: "100%", padding: "1.35rem" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.75rem", marginBottom: "0.95rem" }}>
+              <div>
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 5,
+                    background: "#e0f2fe",
+                    color: "#0369a1",
+                    padding: "0.2rem 0.65rem",
+                    borderRadius: 9999,
+                    fontSize: "0.75rem",
+                    fontWeight: 700,
+                    marginBottom: "0.4rem",
+                  }}
+                >
+                  <Building2 size={13} /> In-Person Physical Consultation
+                </span>
+                <h3 style={{ margin: 0, fontSize: "1.18rem", color: "#0C2454" }}>
+                  {clinicDetailRow.patientName} ({clinicDetailRow.patientCode})
+                </h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Close clinic details"
+                onClick={() => setClinicDetailRow(null)}
+                style={{ border: "none", background: "transparent", cursor: "pointer", color: "#64748b" }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                gap: "0.75rem",
+                background: "#f8fbfd",
+                border: "1px solid #d9e7f3",
+                borderRadius: 12,
+                padding: "0.9rem",
+                marginBottom: "0.9rem",
+                fontSize: "0.84rem",
+              }}
+            >
+              <div>
+                <div style={{ fontSize: "0.73rem", color: "#526a88", fontWeight: 600 }}>Appointment Number</div>
+                <strong style={{ color: "#0C2454", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <Hash size={13} color="#0A7D77" /> Appt #{clinicDetailRow.appointmentNumber || 1}
+                </strong>
+              </div>
+              <div>
+                <div style={{ fontSize: "0.73rem", color: "#526a88", fontWeight: 600 }}>Queue Position</div>
+                <strong style={{ color: clinicDetailRow.isWaitlisted ? "#b45309" : "#15803d" }}>
+                  {clinicDetailRow.isWaitlisted
+                    ? `Waitlist Queue #${clinicDetailRow.queuePosition}`
+                    : "Queue #1 (Confirmed Slot)"}
+                </strong>
+              </div>
+              <div>
+                <div style={{ fontSize: "0.73rem", color: "#526a88", fontWeight: 600 }}>Date &amp; Slot</div>
+                <strong style={{ color: "#0C2454", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <Calendar size={13} color="#0A7D77" /> {clinicDetailRow.dateTimeLabel}
+                </strong>
+              </div>
+              <div>
+                <div style={{ fontSize: "0.73rem", color: "#526a88", fontWeight: 600 }}>Patient Arrival Time</div>
+                <strong style={{ color: "#0b848c", display: "inline-flex", alignItems: "center", gap: 4 }}>
+                  <Clock size={13} /> {clinicDetailRow.estimatedReachTime || "15 mins prior"}
+                </strong>
+              </div>
+              <div style={{ gridColumn: "1 / -1" }}>
+                <div style={{ fontSize: "0.73rem", color: "#526a88", fontWeight: 600 }}>Clinic Location</div>
+                <strong style={{ color: "#0C2454", display: "inline-flex", alignItems: "flex-start", gap: 5 }}>
+                  <MapPin size={14} color="#0A7D77" style={{ marginTop: 2, flexShrink: 0 }} />
+                  <span>
+                    {clinicDetailRow.clinicName ? `${clinicDetailRow.clinicName} — ` : ""}
+                    {clinicDetailRow.clinicAddress || user?.clinicAddress || "VitaBridge Partner Clinic"}
+                  </span>
+                </strong>
+              </div>
+              <div style={{ gridColumn: "1 / -1" }}>
+                <div style={{ fontSize: "0.73rem", color: "#526a88", fontWeight: 600 }}>Visit Fee &amp; Status</div>
+                <strong style={{ color: "#15803d" }}>
+                  {clinicDetailRow.paymentStatus === "Accepted"
+                    ? `Payment Accepted (₹${clinicDetailRow.paymentAmount || 800})`
+                    : `Paid (₹${clinicDetailRow.paymentAmount || 800})`}
+                </strong>
+              </div>
+              {clinicDetailRow.rescheduledReason && (
+                <div style={{ gridColumn: "1 / -1", color: "#1e3a8a", background: "#eff6ff", padding: "0.5rem 0.65rem", borderRadius: 8 }}>
+                  <strong>Reschedule Note:</strong> {clinicDetailRow.rescheduledReason}
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "0.55rem", flexWrap: "wrap" }}>
+              <button
+                type="button"
+                className="vb-btn-outline-rect"
+                onClick={() => {
+                  const target = clinicDetailRow;
+                  setClinicDetailRow(null);
+                  openPatientEhr(target);
+                }}
+              >
+                Open Patient EHR
+              </button>
+              <button
+                type="button"
+                className="vb-btn-primary-rect"
+                disabled={ehrBusy}
+                onClick={() => handleCompletePhysicalVisit(clinicDetailRow)}
+              >
+                <CheckCircle2 size={15} /> {ehrBusy ? "Updating..." : "Mark Visit Completed"}
+              </button>
+            </div>
           </div>
         </div>
       )}

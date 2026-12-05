@@ -18,6 +18,8 @@ import {
   createAppointment,
   updateAppointment,
   cancelAppointment,
+  rescheduleAppointment,
+  saveAppointmentNotes,
   getPrescriptions,
   createPrescription,
   aiAssistantChat,
@@ -42,6 +44,8 @@ router.delete("/records/:code/ehr/:section/:entryId", deleteDoctorEhrEntry);
 router.get("/appointments/queue-summary", getAppointmentQueueSummary);
 router.route("/appointments").get(getAppointments).post(createAppointment);
 router.patch("/appointments/:id/cancel", cancelAppointment);
+router.patch("/appointments/:id/reschedule", rescheduleAppointment);
+router.post("/appointments/:id/notes", saveAppointmentNotes);
 router.patch("/appointments/:id", updateAppointment);
 router.route("/prescriptions").get(getPrescriptions).post(createPrescription);
 router.post("/ai/chat", aiAssistantChat);

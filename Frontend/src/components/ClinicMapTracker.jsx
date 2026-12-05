@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import {
-  Crosshair,
   ExternalLink,
   MapPin,
   Navigation,
@@ -46,6 +45,7 @@ function ClinicMapInner({
   onNearbyDoctorsFound,
   patientAddressDefault = "",
   compact = false,
+  showDirections,
   height = 300,
 }) {
   const mapContainerRef = useRef(null);
@@ -245,39 +245,7 @@ function ClinicMapInner({
     }
   }
 
-  function handleUseGps() {
-    if (!navigator?.geolocation) {
-      setGeoNote("GPS not supported in this browser — enter your address above.");
-      return;
-    }
-    setTrackingBusy(true);
-    setGeoNote("");
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        const lat = Number(pos.coords.latitude.toFixed(5));
-        const lng = Number(pos.coords.longitude.toFixed(5));
-        setPatientAddress(`Current GPS (${lat}, ${lng})`);
-        runDistanceTrack({
-          patientAddress: "Your Current GPS Location",
-          patientLat: lat,
-          patientLng: lng,
-        });
-        if (!compact && onNearbyDoctorsFound) {
-          runNearbyDoctorsSearch({
-            patientAddress: "Your Current GPS Location",
-            patientLat: lat,
-            patientLng: lng,
-          });
-        }
-      },
-      () => {
-        setTrackingBusy(false);
-        setGeoNote("Location permission denied. Type your address to track distance.");
-      },
-      { timeout: 6000 }
-    );
-  }
-
+  const directionsEnabled = showDirections ?? !compact;
   const osmDirectionsUrl = trackingInfo?.origin
     ? `https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${trackingInfo.origin.lat}%2C${trackingInfo.origin.lng}%3B${clinicLat}%2C${clinicLng}`
     : `https://www.openstreetmap.org/?mlat=${clinicLat}&mlon=${clinicLng}#map=15/${clinicLat}/${clinicLng}`;
@@ -319,15 +287,6 @@ function ClinicMapInner({
             color: "#0C2454",
           }}
         />
-        <button
-          type="button"
-          onClick={handleUseGps}
-          title="Use GPS location"
-          className="vb-btn-outline-rect"
-          style={{ padding: "0.35rem 0.6rem", fontSize: "0.76rem" }}
-        >
-          <Crosshair size={13} color="#0b848c" /> GPS
-        </button>
         <button
           type="button"
           onClick={() => runDistanceTrack()}
@@ -415,15 +374,17 @@ function ClinicMapInner({
           </div>
           <div style={{ fontSize: "0.76rem", color: "#526a88" }}>{clinicAddress}</div>
         </div>
-        <a
-          href={osmDirectionsUrl}
-          target="_blank"
-          rel="noreferrer"
-          className="vb-btn-outline-rect"
-          style={{ fontSize: "0.77rem", padding: "0.38rem 0.72rem" }}
-        >
-          <Navigation size={13} color="#0b848c" /> Directions <ExternalLink size={12} />
-        </a>
+        {directionsEnabled && (
+          <a
+            href={osmDirectionsUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="vb-btn-outline-rect"
+            style={{ fontSize: "0.77rem", padding: "0.38rem 0.72rem" }}
+          >
+            <Navigation size={13} color="#0b848c" /> Directions <ExternalLink size={12} />
+          </a>
+        )}
       </div>
     </div>
   );

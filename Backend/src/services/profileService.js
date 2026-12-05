@@ -115,27 +115,36 @@ export async function updateFullPatientProfile({ userId, patientCode }, payload)
   await profile.save();
 
   // Keep legacy PatientRecord synchronized
+  const recordUpdates = {
+    name: user?.name,
+    email: user?.email,
+    phone: user?.phone,
+    bloodGroup: profile.bloodGroup,
+    heightCm: profile.heightCm,
+    weightKg: profile.weightKg,
+    primaryPhysician: profile.primaryPhysician,
+    address: formatAddressString(profile.address),
+    emergencyContact: {
+      name: profile.emergencyContact?.name || "",
+      relation: profile.emergencyContact?.relationship || "",
+      phone: profile.emergencyContact?.phone || "",
+      address: profile.emergencyContact?.address || "",
+    },
+    preferences: profile.preferences,
+  };
+  if (Array.isArray(payload.allergies)) {
+    recordUpdates.allergies = payload.allergies
+      .filter((a) => a && String(a.name || "").trim())
+      .map((a) => ({
+        name: String(a.name).trim(),
+        severity: a.severity || "Moderate",
+        notes: String(a.notes || "").trim(),
+      }));
+  }
+
   await PatientRecord.updateOne(
     { patientCode: profile.patientCode },
-    {
-      $set: {
-        name: user?.name,
-        email: user?.email,
-        phone: user?.phone,
-        bloodGroup: profile.bloodGroup,
-        heightCm: profile.heightCm,
-        weightKg: profile.weightKg,
-        primaryPhysician: profile.primaryPhysician,
-        address: formatAddressString(profile.address),
-        emergencyContact: {
-          name: profile.emergencyContact?.name || "",
-          relation: profile.emergencyContact?.relationship || "",
-          phone: profile.emergencyContact?.phone || "",
-          address: profile.emergencyContact?.address || "",
-        },
-        preferences: profile.preferences,
-      },
-    }
+    { $set: recordUpdates }
   );
 
   return getFullPatientProfile({ userId: profile.userId });

@@ -25,7 +25,7 @@ export function LiveVideoCallStage({
   localFallbackImg = "/images/patient-siddhant.jpg",
   minHeight = 320,
   canStartCall = true,
-  splitRatio = "1.55fr 1fr",
+  splitRatio = "1fr 1fr",
 }) {
   const [expanded, setExpanded] = useState(false);
 
@@ -281,7 +281,8 @@ export function LiveVideoCallStage({
                 height: "100%",
                 objectFit: "cover",
                 objectPosition: "top center",
-                opacity: callState === "connected" ? 0.92 : 0.72,
+                opacity: 1,
+                filter: "contrast(1.03) saturate(1.04)",
               }}
             />
           )}
@@ -330,7 +331,8 @@ export function LiveVideoCallStage({
                   height: "100%",
                   objectFit: "cover",
                   objectPosition: "top center",
-                  opacity: isCallActive ? 0.95 : 0.75,
+                  opacity: 1,
+                  filter: "contrast(1.03) saturate(1.04)",
                 }}
               />
             )

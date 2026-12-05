@@ -70,6 +70,7 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
     weightKg: DEFAULT_PROFILE.weightKg,
     primaryPhysician: DEFAULT_PROFILE.primaryPhysician,
   });
+  const [allergiesForm, setAllergiesForm] = useState([]);
 
   const [passwordModal, setPasswordModal] = useState(false);
   const [pwForm, setPwForm] = useState({ currentPassword: "", newPassword: "", confirmPassword: "" });
@@ -135,6 +136,15 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
           weightKg: merged.weightKg || "70 kg",
           primaryPhysician: merged.primaryPhysician || "Dr. Meera Sharma",
         });
+        setAllergiesForm(
+          Array.isArray(merged.allergies) && merged.allergies.length
+            ? merged.allergies.map((a) => ({
+                name: a.name || "",
+                severity: a.severity || "Moderate",
+                notes: a.notes || "",
+              }))
+            : []
+        );
       })
       .catch(() => {});
   }, [patientCode]);
@@ -231,10 +241,26 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
 
   async function saveMedicalInfo(e) {
     e.preventDefault();
-    const res = await api.updateProfile(patientCode, medicalForm).catch(() => ({ data: medicalForm }));
-    setProfile((prev) => ({ ...prev, ...res.data }));
+    const cleanedAllergies = allergiesForm
+      .filter((a) => a.name && a.name.trim())
+      .map((a) => ({
+        name: a.name.trim(),
+        severity: a.severity || "Moderate",
+        notes: (a.notes || "").trim(),
+      }));
+    const payload = {
+      ...medicalForm,
+      allergies: cleanedAllergies,
+    };
+    const res = await api.updateProfile(patientCode, payload).catch(() => ({ data: payload }));
+    setProfile((prev) => ({
+      ...prev,
+      ...(res.data || {}),
+      allergies: res.data?.allergies || cleanedAllergies,
+    }));
+    setAllergiesForm(res.data?.allergies || cleanedAllergies);
     setEditingMedical(false);
-    showSuccess("Medical information updated!");
+    showSuccess("Medical information & known allergies updated!");
   }
 
   async function togglePreference(key) {
@@ -861,6 +887,103 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
                       style={{ width: "100%", marginTop: 4, padding: "0.55rem 0.75rem", borderRadius: 10, border: "1px solid #cbdbe8" }}
                     />
                   </div>
+
+                  {/* Editable Known Allergies Section */}
+                  <div style={{ gridColumn: "1 / -1", borderTop: "1px solid #e4eff7", paddingTop: "0.85rem", marginTop: "0.2rem" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.65rem" }}>
+                      <label style={{ fontSize: "0.88rem", fontWeight: 700, color: "#0C2454" }}>
+                        Known Allergies
+                      </label>
+                      <button
+                        type="button"
+                        className="vb-btn-outline-rect"
+                        style={{ fontSize: "0.78rem", padding: "0.32rem 0.7rem" }}
+                        onClick={() =>
+                          setAllergiesForm((prev) => [
+                            ...prev,
+                            { name: "", severity: "Moderate", notes: "" },
+                          ])
+                        }
+                      >
+                        + Add Allergy
+                      </button>
+                    </div>
+
+                    {allergiesForm.length === 0 ? (
+                      <div style={{ fontSize: "0.82rem", color: "#64748b", marginBottom: "0.5rem" }}>
+                        No known allergies listed. Click &ldquo;+ Add Allergy&rdquo; to record one.
+                      </div>
+                    ) : (
+                      <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem" }}>
+                        {allergiesForm.map((al, idx) => (
+                          <div
+                            key={idx}
+                            style={{
+                              display: "grid",
+                              gridTemplateColumns: "1.1fr 0.75fr 1.35fr auto",
+                              gap: "0.5rem",
+                              alignItems: "center",
+                            }}
+                          >
+                            <input
+                              type="text"
+                              placeholder="Allergy name (e.g. Penicillin)"
+                              value={al.name}
+                              onChange={(e) =>
+                                setAllergiesForm((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, name: e.target.value } : item))
+                                )
+                              }
+                              style={{ padding: "0.48rem 0.65rem", borderRadius: 8, border: "1px solid #cbdbe8", fontSize: "0.83rem" }}
+                            />
+                            <select
+                              value={al.severity}
+                              onChange={(e) =>
+                                setAllergiesForm((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, severity: e.target.value } : item))
+                                )
+                              }
+                              style={{ padding: "0.48rem 0.55rem", borderRadius: 8, border: "1px solid #cbdbe8", fontSize: "0.83rem", background: "#fff" }}
+                            >
+                              <option value="Mild">Mild</option>
+                              <option value="Moderate">Moderate</option>
+                              <option value="Severe">Severe</option>
+                            </select>
+                            <input
+                              type="text"
+                              placeholder="Reaction / notes"
+                              value={al.notes}
+                              onChange={(e) =>
+                                setAllergiesForm((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, notes: e.target.value } : item))
+                                )
+                              }
+                              style={{ padding: "0.48rem 0.65rem", borderRadius: 8, border: "1px solid #cbdbe8", fontSize: "0.83rem" }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setAllergiesForm((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              style={{
+                                border: "1px solid #fecaca",
+                                background: "#fef2f2",
+                                color: "#dc2626",
+                                borderRadius: 8,
+                                padding: "0.45rem 0.6rem",
+                                fontSize: "0.78rem",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                              }}
+                            >
+                              Remove
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
                   <div style={{ gridColumn: "1 / -1", display: "flex", justifyContent: "flex-end" }}>
                     <button type="submit" className="vb-btn-primary-rect">Save Medical Info</button>
                   </div>
@@ -871,7 +994,31 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
                   <div><strong>Height:</strong> {profile.heightCm}</div>
                   <div><strong>Weight:</strong> {profile.weightKg}</div>
                   <div><strong>Primary Physician:</strong> {profile.primaryPhysician}</div>
-                  <div><strong>Known Allergies:</strong> {(profile.allergies || []).map((a) => a.name).join(", ") || "Penicillin"}</div>
+                  <div style={{ gridColumn: "1 / -1" }}>
+                    <strong>Known Allergies:</strong>{" "}
+                    {(profile.allergies || []).length === 0 ? (
+                      <span style={{ color: "#526a88" }}>None recorded</span>
+                    ) : (
+                      <span style={{ display: "inline-flex", flexWrap: "wrap", gap: "0.4rem", marginLeft: 6 }}>
+                        {(profile.allergies || []).map((a, idx) => (
+                          <span
+                            key={idx}
+                            style={{
+                              background: a.severity === "Severe" ? "#fee2e2" : "#fff7ed",
+                              color: a.severity === "Severe" ? "#b91c1c" : "#c2410c",
+                              border: "1px solid #fed7aa",
+                              padding: "0.16rem 0.6rem",
+                              borderRadius: 9999,
+                              fontSize: "0.8rem",
+                              fontWeight: 600,
+                            }}
+                          >
+                            {a.name} ({a.severity || "Moderate"}){a.notes ? ` · ${a.notes}` : ""}
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                  </div>
                   <div><strong>Patient ID:</strong> {profile.patientCode}</div>
                 </div>
               )}
