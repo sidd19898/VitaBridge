@@ -185,19 +185,11 @@ export async function registerUserWithProfile(payload) {
               phone: emergencyContact.phone || "",
               address: emergencyContact.address || "",
             },
-            lastVisit: new Date().toLocaleDateString("en-US", {
-              month: "short",
-              day: "numeric",
-              year: "numeric",
-            }),
-            medicalHistory: [
-              {
-                title: "Account Created",
-                doctor: "VitaBridge Onboarding",
-                date: "Today",
-                summary: "Initial VitaBridge EHR profile initialized.",
-              },
-            ],
+            lastVisit: "No visits yet",
+            medicalHistory: [],
+            prescriptions: [],
+            labReports: [],
+            allergies: [],
           },
         ],
         opt

@@ -65,6 +65,7 @@ const patientRecordSchema = new mongoose.Schema(
         name: String,
         severity: String,
         notes: String,
+        doctor: { type: String, default: "Dr. Meera Sharma" },
       },
     ],
   },

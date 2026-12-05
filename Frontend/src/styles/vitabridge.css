@@ -521,12 +521,81 @@
   gap: 1.15rem 2rem;
 }
 
+.vb-split-consult {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: 1.15rem;
+  align-items: start;
+}
+
+.vb-split-tele {
+  display: grid;
+  grid-template-columns: 0.92fr 1.25fr;
+  gap: 1.25rem;
+  margin-bottom: 1rem;
+  align-items: start;
+}
+
+.vb-split-doc-tele {
+  display: grid;
+  grid-template-columns: 1.6fr 0.9fr;
+  gap: 1.15rem;
+}
+
+.vb-split-records {
+  display: grid;
+  grid-template-columns: 0.95fr 1.25fr;
+  gap: 1.2rem;
+}
+
+.vb-split-rx {
+  display: grid;
+  grid-template-columns: 1.22fr 0.88fr;
+  gap: 1.2rem;
+  align-items: start;
+}
+
+.vb-split-find-docs {
+  display: grid;
+  grid-template-columns: 0.88fr 1.45fr;
+  gap: 1.15rem;
+}
+
+.vb-kpi-4col {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.15rem;
+}
+
+@media (max-width: 960px) {
+  .vb-kpi-4col {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .vb-kpi-4col {
+    grid-template-columns: 1fr;
+  }
+}
+
+.vb-video-split {
+  display: grid;
+}
+
 @media (max-width: 960px) {
   .vb-dash-top-grid,
   .vb-ai-triage-grid,
   .vb-profile-layout,
-  .vb-profile-subgrid {
-    grid-template-columns: 1fr;
+  .vb-profile-subgrid,
+  .vb-split-consult,
+  .vb-split-tele,
+  .vb-split-doc-tele,
+  .vb-split-records,
+  .vb-split-rx,
+  .vb-split-find-docs {
+    grid-template-columns: 1fr !important;
   }
   .vb-ai-triage-mid {
     border-left: none;
@@ -547,6 +616,13 @@
   }
   .vb-info-2col {
     grid-template-columns: 1fr;
+  }
+  .vb-video-split {
+    grid-template-columns: 1fr !important;
+    height: auto !important;
+  }
+  .vb-video-split > div {
+    min-height: 210px;
   }
 }
 
@@ -704,4 +780,33 @@
   .vb-hero-preview-wrap {
     transform: none;
   }
+}
+
+.vb-ehr-scroll {
+  overflow-y: auto;
+  padding-right: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: #9dc5d8 #f1f6fa;
+}
+
+.vb-ehr-scroll > * {
+  flex-shrink: 0;
+}
+
+.vb-ehr-scroll::-webkit-scrollbar {
+  width: 7px;
+}
+
+.vb-ehr-scroll::-webkit-scrollbar-track {
+  background: #f1f6fa;
+  border-radius: 9999px;
+}
+
+.vb-ehr-scroll::-webkit-scrollbar-thumb {
+  background: #9dc5d8;
+  border-radius: 9999px;
+}
+
+.vb-ehr-scroll::-webkit-scrollbar-thumb:hover {
+  background: #0a8d86;
 }

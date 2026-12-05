@@ -8,6 +8,7 @@ import Doctor from "../models/Doctor.js";
 import PatientRecord from "../models/PatientRecord.js";
 import Appointment from "../models/Appointment.js";
 import Prescription from "../models/Prescription.js";
+import Connection from "../models/Connection.js";
 
 /**
  * Populate MongoDB with realistic VitaBridge sample data when collections are empty.
@@ -36,6 +37,7 @@ export async function seedDatabase() {
         licenseNumber: "MH-MMC-2016-48291",
         experienceYears: "9 Years",
         qualifications: "MBBS, MD (General Medicine)",
+        digitalSignatureUrl: "/images/signature-meera.svg",
         consultationHours: "Mon–Sat · 9:30 AM – 6:30 PM",
       },
       {
@@ -456,6 +458,77 @@ export async function seedDatabase() {
     );
   }
 
+  // Ensure additional doctor user accounts for testing multi-doctor EHR permissions
+  const extraDoctors = [
+    {
+      name: "Dr. Rajesh Kumar",
+      email: "rajesh@vitabridge.in",
+      username: "drrajesh",
+      phone: "+91 98201 22334",
+      photo: "/images/doctor-rajesh.jpg",
+      specialty: "Cardiologist",
+      regNo: "MH-MMC-2014-31902",
+      signatureUrl: "/images/signature-rajesh.svg",
+      exp: 11,
+      feeClinic: 700,
+    },
+    {
+      name: "Dr. Priya Nair",
+      email: "priya@vitabridge.in",
+      username: "drpriya",
+      phone: "+91 98201 33445",
+      photo: "/images/doctor-priya.jpg",
+      specialty: "Dermatologist",
+      regNo: "MH-MMC-2017-55410",
+      signatureUrl: "/images/signature-priya.svg",
+      exp: 8,
+      feeClinic: 600,
+    },
+  ];
+
+  for (const docSpec of extraDoctors) {
+    let docUser = await User.findOne({ email: docSpec.email });
+    if (!docUser) {
+      docUser = await User.create({
+        name: docSpec.name,
+        email: docSpec.email,
+        username: docSpec.username,
+        phone: docSpec.phone,
+        password: demoPass,
+        roles: ["doctor"],
+        profilePhoto: { url: docSpec.photo, publicId: "" },
+        isEmailVerified: true,
+        accountStatus: "active",
+      });
+    }
+    const existingDocProf = await DoctorProfile.findOne({ userId: docUser._id });
+    if (!existingDocProf) {
+      await DoctorProfile.create({
+        userId: docUser._id,
+        registrationAuthority: "Maharashtra Medical Council",
+        registrationNumber: docSpec.regNo,
+        digitalSignatureUrl: docSpec.signatureUrl,
+        specializations: [docSpec.specialty],
+        experienceYears: docSpec.exp,
+        consultationFees: [
+          { consultationType: "clinic", amount: docSpec.feeClinic, currency: "INR" },
+          { consultationType: "online", amount: docSpec.feeClinic - 200, currency: "INR" },
+        ],
+        services: { onlineConsultation: true, clinicConsultation: true, homeVisit: false },
+        languages: ["English", "Hindi"],
+        verification: { status: "verified", verifiedAt: new Date() },
+      });
+    }
+    await Doctor.updateOne(
+      { name: docSpec.name },
+      { $set: { email: docSpec.email, digitalSignatureUrl: docSpec.signatureUrl, licenseNumber: docSpec.regNo } }
+    );
+    await DoctorProfile.updateOne(
+      { userId: docUser._id, digitalSignatureUrl: { $in: [null, ""] } },
+      { $set: { digitalSignatureUrl: docSpec.signatureUrl } }
+    );
+  }
+
   // Ensure PatientProfile (1:1 with Siddhant User)
   const existingPatientProfile = await PatientProfile.findOne({ userId: siddhantUser._id });
   if (!existingPatientProfile) {
@@ -503,6 +576,7 @@ export async function seedDatabase() {
       userId: meeraUser._id,
       registrationAuthority: "Maharashtra Medical Council",
       registrationNumber: "MH-MMC-2016-48291",
+      digitalSignatureUrl: "/images/signature-meera.svg",
       specializations: ["General Physician"],
       qualifications: [
         { degree: "MBBS", institution: "KEM Hospital, Mumbai", passingYear: 2014 },
@@ -599,6 +673,16 @@ export async function seedDatabase() {
     }
   );
 
+  // Ensure existing Dr. Meera Sharma records carry digitalSignatureUrl
+  await Doctor.updateOne(
+    { name: "Dr. Meera Sharma", digitalSignatureUrl: { $in: [null, ""] } },
+    { $set: { digitalSignatureUrl: "/images/signature-meera.svg" } }
+  );
+  await DoctorProfile.updateOne(
+    { userId: meeraUser._id, digitalSignatureUrl: { $in: [null, ""] } },
+    { $set: { digitalSignatureUrl: "/images/signature-meera.svg" } }
+  );
+
   // Ensure existing Dr. Meera Sharma document has profile fields populated
   await Doctor.updateOne(
     { name: "Dr. Meera Sharma", licenseNumber: { $exists: false } },
@@ -609,6 +693,7 @@ export async function seedDatabase() {
         licenseNumber: "MH-MMC-2016-48291",
         experienceYears: "9 Years",
         qualifications: "MBBS, MD (General Medicine)",
+        digitalSignatureUrl: "/images/signature-meera.svg",
         consultationHours: "Mon–Sat · 9:30 AM – 6:30 PM",
         bio: "Dedicated General Physician focused on preventive care, chronic condition management, and seamless telemedicine consultations.",
         preferences: {
@@ -620,4 +705,27 @@ export async function seedDatabase() {
       },
     }
   );
+
+  // Remove old onboarding placeholder visit from newly registered patients so unconsulted EHR stays empty
+  await PatientRecord.updateMany(
+    { "medicalHistory.doctor": "VitaBridge Onboarding" },
+    {
+      $pull: { medicalHistory: { title: "Account Created", doctor: "VitaBridge Onboarding" } },
+      $set: { lastVisit: "No visits yet" },
+    }
+  );
+
+  // Seed accepted patient-doctor connections so Dr. Meera Sharma has authorized access to existing demo patients
+  const connCount = await Connection.countDocuments();
+  if (connCount === 0) {
+    await Connection.insertMany([
+      { patientCode: "P00123", patientName: "Ananya Verma", doctorName: "Dr. Meera Sharma", doctorEmail: "meera@vitabridge.in", status: "accepted" },
+      { patientCode: "P00124", patientName: "Neha Kapoor", doctorName: "Dr. Meera Sharma", doctorEmail: "meera@vitabridge.in", status: "accepted" },
+      { patientCode: "P00125", patientName: "Rohan Mehta", doctorName: "Dr. Meera Sharma", doctorEmail: "meera@vitabridge.in", status: "accepted" },
+      { patientCode: "P00126", patientName: "Diya Patel", doctorName: "Dr. Meera Sharma", doctorEmail: "meera@vitabridge.in", status: "accepted" },
+      { patientCode: "P00127", patientName: "Aditya Rao", doctorName: "Dr. Meera Sharma", doctorEmail: "meera@vitabridge.in", status: "accepted" },
+      { patientCode: "P00128", patientName: "Siddhant Angane", doctorName: "Dr. Meera Sharma", doctorEmail: "meera@vitabridge.in", status: "accepted" },
+      { patientCode: "P00126", patientName: "Diya Patel", doctorName: "Dr. Priya Nair", doctorEmail: "priya@vitabridge.in", status: "accepted" },
+    ]);
+  }
 }

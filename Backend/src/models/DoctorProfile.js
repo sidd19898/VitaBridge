@@ -18,6 +18,11 @@ const doctorProfileSchema = new mongoose.Schema(
       required: [true, "Medical registration number is required"],
       trim: true,
     },
+    digitalSignatureUrl: {
+      type: String,
+      trim: true,
+      default: "",
+    },
     specializations: [
       {
         type: String,

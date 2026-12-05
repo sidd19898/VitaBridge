@@ -24,6 +24,7 @@ const doctorSchema = new mongoose.Schema(
     licenseNumber: { type: String, default: "MH-MMC-2016-48291" },
     experienceYears: { type: String, default: "9 Years" },
     qualifications: { type: String, default: "MBBS, MD (General Medicine)" },
+    digitalSignatureUrl: { type: String, default: "/images/signature-meera.svg" },
     consultationHours: { type: String, default: "Mon–Sat · 9:30 AM – 6:30 PM" },
     bio: {
       type: String,

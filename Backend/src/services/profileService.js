@@ -153,7 +153,10 @@ export async function getFullDoctorProfile({ userId, email }) {
   const profile = await DoctorProfile.findOne({ userId: targetUser._id });
   if (!profile) return null;
 
-  const associations = await DoctorClinic.find({ doctorId: profile._id }).populate("clinicId");
+  const [associations, legacyDoctor] = await Promise.all([
+    DoctorClinic.find({ doctorId: profile._id }).populate("clinicId"),
+    Doctor.findOne({ email: targetUser.email }).lean(),
+  ]);
   const clinics = associations.map((a) => ({
     id: a.clinicId?._id,
     name: a.clinicId?.name,
@@ -181,6 +184,7 @@ export async function getFullDoctorProfile({ userId, email }) {
     profilePhoto: targetUser.profilePhoto,
     registrationAuthority: profile.registrationAuthority,
     registrationNumber: profile.registrationNumber,
+    digitalSignatureUrl: profile.digitalSignatureUrl || legacyDoctor?.digitalSignatureUrl || "",
     specializations: profile.specializations,
     specialty: profile.specializations?.[0] || "General Physician",
     qualifications: profile.qualifications,
@@ -230,6 +234,9 @@ export async function updateFullDoctorProfile({ userId, email }, payload) {
 
   if (payload.registrationNumber !== undefined) {
     profile.registrationNumber = payload.registrationNumber.trim();
+  }
+  if (payload.digitalSignatureUrl !== undefined) {
+    profile.digitalSignatureUrl = String(payload.digitalSignatureUrl || "").trim();
   }
   if (payload.specializations !== undefined) {
     profile.specializations = Array.isArray(payload.specializations)
@@ -288,6 +295,7 @@ export async function updateFullDoctorProfile({ userId, email }, payload) {
         phone: targetUser.phone,
         specialty: profile.specializations?.[0] || "General Physician",
         licenseNumber: profile.registrationNumber,
+        digitalSignatureUrl: profile.digitalSignatureUrl,
         languages: profile.languages,
         consultationHours: profile.consultationHours,
         bio: profile.bio,

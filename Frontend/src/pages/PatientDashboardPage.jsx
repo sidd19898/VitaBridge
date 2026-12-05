@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  Calendar,
   Video,
   Phone,
   MessageSquare,
@@ -10,14 +9,20 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { PortalLayout } from "../components/PortalLayout";
+import { UnifiedEhrTimeline } from "../components/UnifiedEhrTimeline";
+import { PrescriptionPdfModal } from "../components/PrescriptionPdfModal";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
+import { buildPdfPayloadFromEhr } from "../utils/prescriptionPdfHelper";
 
 export function PatientDashboardPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const patientCode = user?.patientCode || "P00128";
   const [record, setRecord] = useState(null);
-  const [ehrTab, setEhrTab] = useState("history");
+  const [fullPrescriptions, setFullPrescriptions] = useState([]);
+  const [doctors, setDoctors] = useState([]);
+  const [pdfRx, setPdfRx] = useState(null);
   const [symptoms, setSymptoms] = useState("");
   const [triage, setTriage] = useState({
     level: "Self-care",
@@ -28,8 +33,10 @@ export function PatientDashboardPage() {
   const [checking, setChecking] = useState(false);
 
   useEffect(() => {
-    api.getRecordByCode("P00128").then((res) => setRecord(res.data)).catch(() => {});
-  }, []);
+    api.getRecordByCode(patientCode).then((res) => setRecord(res.data)).catch(() => {});
+    api.getPrescriptions("", "", patientCode).then((res) => setFullPrescriptions(res.data || [])).catch(() => {});
+    api.getDoctors().then((res) => setDoctors(res.data || [])).catch(() => {});
+  }, [patientCode]);
 
   async function handleCheckSymptoms() {
     if (!symptoms.trim()) return;
@@ -76,84 +83,21 @@ export function PatientDashboardPage() {
               </span>
             </div>
 
-            <div className="vb-tabs">
-              {[
-                { key: "history", label: "Medical History" },
-                { key: "prescriptions", label: "Prescriptions" },
-                { key: "allergies", label: "Allergies" },
-              ].map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  className={`vb-tab${ehrTab === t.key ? " active" : ""}`}
-                  style={{ padding: "0.45rem 0.7rem", fontSize: "0.82rem" }}
-                  onClick={() => setEhrTab(t.key)}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.7rem" }}>
-              {ehrTab === "history" &&
-                (record?.medicalHistory || [
-                  { date: "Mar 10, 2025", title: "General Checkup" },
-                  { date: "Jan 22, 2025", title: "Fever & Cough" },
-                  { date: "Nov 14, 2024", title: "Blood Pressure Review" },
-                ]).map((item, i) => (
-                  <div
-                    key={i}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "0.75rem",
-                      padding: "0.55rem 0.75rem",
-                      background: "#f7fbfe",
-                      borderRadius: 10,
-                      border: "1px solid #e6f0f8",
-                      fontSize: "0.88rem",
-                    }}
-                  >
-                    <Calendar size={16} color="#0b848c" />
-                    <span style={{ color: "#4e6785", minWidth: 92 }}>{item.date}</span>
-                    <strong style={{ color: "#0C2454" }}>{item.title}</strong>
-                  </div>
-                ))}
-
-              {ehrTab === "prescriptions" &&
-                (record?.prescriptions || []).slice(0, 3).map((rx, i) => (
-                  <div
-                    key={i}
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      padding: "0.55rem 0.75rem",
-                      background: "#f7fbfe",
-                      borderRadius: 10,
-                      fontSize: "0.86rem",
-                    }}
-                  >
-                    <strong>{rx.medicine}</strong>
-                    <span style={{ color: "#4e6785" }}>{rx.frequency}</span>
-                  </div>
-                ))}
-
-              {ehrTab === "allergies" &&
-                (record?.allergies || []).map((al, i) => (
-                  <div
-                    key={i}
-                    style={{
-                      padding: "0.55rem 0.75rem",
-                      background: "#fff7ed",
-                      borderRadius: 10,
-                      fontSize: "0.86rem",
-                      color: "#9a3412",
-                    }}
-                  >
-                    <strong>{al.name}</strong> — {al.notes}
-                  </div>
-                ))}
-            </div>
+            <UnifiedEhrTimeline
+              record={record}
+              editable={false}
+              maxHeight={260}
+              onShowPdf={(ehrRx) =>
+                setPdfRx(
+                  buildPdfPayloadFromEhr({
+                    ehrRx,
+                    record,
+                    fullPrescriptions,
+                    doctors,
+                  })
+                )
+              }
+            />
           </div>
 
         {/* Telemedicine Quick Card */}
@@ -178,7 +122,11 @@ export function PatientDashboardPage() {
                 <button
                   key={m.label}
                   type="button"
-                  onClick={() => navigate("/patient/telemedicine")}
+                  onClick={() =>
+                    navigate("/patient/telemedicine", {
+                      state: { preferredMode: m.label === "Chat" ? "chat" : "video" },
+                    })
+                  }
                   style={{
                     border: m.active ? "1.5px solid #99dfe3" : "1px solid #e1edf5",
                     background: m.active ? "#dff6f7" : "#f4f8fc",
@@ -297,6 +245,8 @@ export function PatientDashboardPage() {
           </div>
         </div>
       </div>
+
+      <PrescriptionPdfModal prescription={pdfRx} onClose={() => setPdfRx(null)} />
     </PortalLayout>
   );
 }

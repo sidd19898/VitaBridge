@@ -93,7 +93,7 @@ export function DoctorProfilePage({ defaultTab = "personal" }) {
 
   useEffect(() => {
     api
-      .getDoctorProfile("meera@vitabridge.in")
+      .getDoctorProfile(user?.email || "meera@vitabridge.in")
       .then((res) => {
         if (!res.data) return;
         const raw = res.data;
@@ -139,7 +139,7 @@ export function DoctorProfilePage({ defaultTab = "personal" }) {
         });
       })
       .catch(() => {});
-  }, []);
+  }, [user?.email]);
 
   function showSuccess(msg) {
     setToast(msg);

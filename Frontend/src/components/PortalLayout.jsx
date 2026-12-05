@@ -8,6 +8,7 @@ import {
   Sparkles,
   FolderOpen,
   FileText,
+  ClipboardList,
   Bell,
   ChevronDown,
   Headphones,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import { BrandLogo } from "./BrandLogo";
 import { useAuth } from "../context/AuthContext";
+import { getAuthToken } from "../utils/sessionStore";
 
 const PATIENT_NAV = [
   { to: "/patient/dashboard", label: "Dashboard", icon: Home },
@@ -29,7 +31,8 @@ const PATIENT_NAV = [
 ];
 
 const DOCTOR_NAV = [
-  { to: "/doctor/consultations", label: "Consultations", icon: Video },
+  { to: "/doctor/consultations", label: "Consultations", icon: ClipboardList },
+  { to: "/doctor/telemedicine", label: "Telemedicine", icon: Video },
   { to: "/doctor/patient-records", label: "Patient Records", icon: FolderOpen },
   { to: "/doctor/e-prescriptions", label: "E-Prescriptions", icon: FileText },
 ];
@@ -41,10 +44,33 @@ export function PortalLayout({ mode = "patient", children }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [supportModal, setSupportModal] = useState(false);
 
+  const hasToken = Boolean(getAuthToken());
+  const userRoles = Array.isArray(user?.roles) && user.roles.length
+    ? user.roles
+    : user?.role
+    ? [user.role]
+    : [];
+  const isDoctorAccount = userRoles.includes("doctor") && !userRoles.includes("patient");
+  const isPatientAccount = userRoles.includes("patient") && !userRoles.includes("doctor");
+
+  // Prevent authenticated sessions from landing on the wrong portal & showing mismatched header/profile data
+  useEffect(() => {
+    if (!hasToken) return;
+    if (mode === "patient" && isDoctorAccount) {
+      navigate("/doctor/consultations", { replace: true });
+    } else if (mode === "doctor" && isPatientAccount) {
+      navigate("/patient/dashboard", { replace: true });
+    }
+  }, [hasToken, mode, isDoctorAccount, isPatientAccount, navigate]);
+
+  const wrongPortal =
+    hasToken &&
+    ((mode === "patient" && isDoctorAccount) || (mode === "doctor" && isPatientAccount));
+
   const navItems = mode === "doctor" ? DOCTOR_NAV : PATIENT_NAV;
   const displayName = mode === "doctor"
-    ? (user?.roles?.includes("doctor") || user?.role === "doctor" ? user?.name : "Dr. Meera Sharma")
-    : user?.name || "Siddhant Angane";
+    ? (userRoles.includes("doctor") ? user?.name : "Dr. Meera Sharma")
+    : (userRoles.includes("patient") ? user?.name : "Siddhant Angane");
   const initials = displayName
     .replace(/^Dr\.\s*/i, "")
     .split(/\s+/)
@@ -53,13 +79,19 @@ export function PortalLayout({ mode = "patient", children }) {
     .map((w) => w[0].toUpperCase())
     .join("") || (mode === "doctor" ? "MS" : "SA");
   const avatarSrc =
-    user?.profilePhoto?.url ||
-    (typeof user?.profilePhoto === "string" ? user.profilePhoto : "");
+    (mode === "doctor" ? userRoles.includes("doctor") : userRoles.includes("patient"))
+      ? user?.profilePhoto?.url ||
+        (typeof user?.profilePhoto === "string" ? user.profilePhoto : "")
+      : "";
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
     setImgFailed(false);
   }, [avatarSrc]);
+
+  if (wrongPortal) {
+    return null;
+  }
 
   const profileRoute = mode === "doctor" ? "/doctor/profile" : "/patient/profile";
   const settingsRoute = mode === "doctor" ? "/doctor/settings" : "/patient/settings";
