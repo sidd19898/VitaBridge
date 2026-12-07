@@ -5,8 +5,9 @@ import { LoginPage } from "./pages/LoginPage";
 import { SignupPage } from "./pages/SignupPage";
 import { PortalAccessPreviewPage } from "./pages/PortalAccessPreviewPage";
 import { PatientDashboardPage } from "./pages/PatientDashboardPage";
-import { MyRecordsPage } from "./pages/MyRecordsPage";
+import { PatientAppointmentsPage } from "./pages/PatientAppointmentsPage";
 import { FindDoctorsPage } from "./pages/FindDoctorsPage";
+import { DoctorDetailPage } from "./pages/DoctorDetailPage";
 import { TelemedicinePage } from "./pages/TelemedicinePage";
 import { AiAssistantPage } from "./pages/AiAssistantPage";
 import { PatientProfilePage } from "./pages/PatientProfilePage";
@@ -30,8 +31,10 @@ function App() {
           <Route path="/about" element={<PortalAccessPreviewPage section="about" />} />
 
           <Route path="/patient/dashboard" element={<PatientDashboardPage />} />
-          <Route path="/patient/records" element={<MyRecordsPage />} />
+          <Route path="/patient/appointments" element={<PatientAppointmentsPage />} />
+          <Route path="/patient/records" element={<Navigate to="/patient/appointments" replace />} />
           <Route path="/patient/find-doctors" element={<FindDoctorsPage />} />
+          <Route path="/patient/doctors/:id" element={<DoctorDetailPage />} />
           <Route path="/patient/telemedicine" element={<TelemedicinePage />} />
           <Route path="/patient/ai-assistant" element={<AiAssistantPage />} />
           <Route path="/patient/profile" element={<PatientProfilePage defaultTab="personal" />} />

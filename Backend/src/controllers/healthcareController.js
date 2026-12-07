@@ -615,9 +615,38 @@ export async function deleteDoctorEhrEntry(req, res, next) {
   }
 }
 
+function buildDoctorDateFilter(resolvedIso = "", dateLabel = "") {
+  const cleanLabel = String(dateLabel || "").trim();
+  if (resolvedIso && cleanLabel) {
+    const strippedLabel = cleanLabel.replace(/^(Today|Tomorrow),\s*/i, "").trim();
+    const labelCandidates = [...new Set([cleanLabel, strippedLabel].filter(Boolean))];
+    return {
+      $or: [
+        { dateIso: resolvedIso },
+        { dateLabel: { $in: labelCandidates } },
+      ],
+    };
+  }
+  if (resolvedIso) {
+    return { dateIso: resolvedIso };
+  }
+  if (cleanLabel) {
+    const strippedLabel = cleanLabel.replace(/^(Today|Tomorrow),\s*/i, "").trim();
+    const labelCandidates = [...new Set([cleanLabel, strippedLabel].filter(Boolean))];
+    return { dateLabel: { $in: labelCandidates } };
+  }
+  return {};
+}
+
 export async function getAppointmentQueueSummary(req, res, next) {
   try {
-    const { doctorName = "", dateLabel = "", timeSlot = "" } = req.query;
+    const {
+      doctorName = "",
+      dateIso = "",
+      dateLabel = "",
+      timeSlot = "",
+      excludeId = "",
+    } = req.query;
     if (!doctorName.trim()) {
       res.status(400);
       throw new Error("doctorName is required");
@@ -628,16 +657,27 @@ export async function getAppointmentQueueSummary(req, res, next) {
     const clinicName = doc?.clinic || "VitaBridge Partner Clinic";
     const clinicAddress = [doc?.clinic, doc?.city].filter(Boolean).join(", ") || clinicName;
 
-    const activeSlotQuery = {
+    const resolvedIso = resolveDateIso(dateIso, dateLabel);
+    const activeDateQuery = {
       doctorName: docRegex,
       status: { $in: ["Pending", "Confirmed"] },
+      ...buildDoctorDateFilter(resolvedIso, dateLabel),
     };
-    if (dateLabel.trim()) activeSlotQuery.dateLabel = dateLabel.trim();
-    if (timeSlot.trim()) activeSlotQuery.timeSlot = timeSlot.trim();
+    if (excludeId.trim()) {
+      activeDateQuery._id = { $ne: excludeId.trim() };
+    }
 
-    const activeInSlot = await Appointment.find(activeSlotQuery)
+    const activeOnDate = await Appointment.find(activeDateQuery)
       .sort({ appointmentNumber: 1, createdAt: 1 })
       .lean();
+
+    const bookedSlots = [
+      ...new Set(activeOnDate.map((a) => String(a.timeSlot || "").trim()).filter(Boolean)),
+    ];
+    const targetSlot = timeSlot.trim();
+    const activeInSlot = targetSlot
+      ? activeOnDate.filter((a) => String(a.timeSlot || "").trim() === targetSlot)
+      : activeOnDate;
 
     const nextQueuePosition = activeInSlot.length + 1;
     const nextAppointmentNumber = await getNextAppointmentNumber(
@@ -645,13 +685,15 @@ export async function getAppointmentQueueSummary(req, res, next) {
       dateLabel.trim() || "Mar 12, 2025"
     );
     const estimatedReachTime = computeEstimatedReachTime(
-      timeSlot.trim() || "11:00 AM – 11:30 AM",
+      targetSlot || "11:00 AM – 11:30 AM",
       nextQueuePosition
     );
 
     res.json({
       success: true,
       data: {
+        bookedSlots,
+        isSlotBooked: targetSlot ? bookedSlots.includes(targetSlot) : false,
         activeInSlotCount: activeInSlot.length,
         nextQueuePosition,
         nextAppointmentNumber,
@@ -767,12 +809,20 @@ export async function createAppointment(req, res, next) {
     const resolvedClinicAddress =
       bodyClinicAddress || doc?.fullAddress || [doc?.clinic, doc?.city].filter(Boolean).join(", ") || resolvedClinicName;
 
-    const activeInSlotCount = await Appointment.countDocuments({
+    const existingSlotBooking = await Appointment.exists({
       doctorName: docRegex,
-      dateLabel: finalDateLabel,
+      ...buildDoctorDateFilter(resolvedIso, finalDateLabel),
       timeSlot,
       status: { $in: ["Pending", "Confirmed"] },
     });
+    if (existingSlotBooking) {
+      res.status(409);
+      throw new Error(
+        `Time slot "${timeSlot}" for ${doctorName} on ${finalDateLabel} is already booked. Please choose another available time slot.`
+      );
+    }
+
+    const activeInSlotCount = 0;
 
     const appointmentNumber = await getNextAppointmentNumber(doctorName, finalDateLabel);
     const queuePosition = activeInSlotCount + 1;
@@ -1024,13 +1074,21 @@ export async function rescheduleAppointment(req, res, next) {
     const prevScheduleStr = `${oldDateLabel} · ${oldTimeSlot}`;
 
     const docRegex = new RegExp(`^${escapeRegex(existing.doctorName)}$`, "i");
-    const activeInNewSlot = await Appointment.countDocuments({
+    const conflictInSlot = await Appointment.exists({
       _id: { $ne: existing._id },
       doctorName: docRegex,
-      dateLabel: finalDateLabel,
+      ...buildDoctorDateFilter(resolvedIso, finalDateLabel),
       timeSlot: nextSlot,
       status: { $in: ["Pending", "Confirmed"] },
     });
+    if (conflictInSlot) {
+      res.status(409);
+      throw new Error(
+        `Time slot "${nextSlot}" for ${existing.doctorName} on ${finalDateLabel} is already booked. Please choose another available time slot.`
+      );
+    }
+
+    const activeInNewSlot = 0;
 
     const newApptNumber =
       finalDateLabel === oldDateLabel && existing.appointmentNumber
@@ -1153,7 +1211,7 @@ async function buildEnrichedPrescriptions(prescriptions) {
 
 export async function getPrescriptions(req, res, next) {
   try {
-    const { search = "", doctorName = "", patientCode = "" } = req.query;
+    const { search = "", doctorName = "", patientCode = "", status = "" } = req.query;
     const query = {};
     if (search.trim()) {
       query.$or = [
@@ -1168,8 +1226,14 @@ export async function getPrescriptions(req, res, next) {
     if (patientCode.trim()) {
       query.patientCode = patientCode.trim();
     }
+    if (status.trim()) {
+      query.status = status.trim();
+    } else if (!doctorName.trim()) {
+      // Never expose half-complete doctor drafts to patient-facing endpoints
+      query.status = { $ne: "Draft" };
+    }
 
-    const prescriptions = await Prescription.find(query).sort({ createdAt: -1 });
+    const prescriptions = await Prescription.find(query).sort({ updatedAt: -1, createdAt: -1 });
     const enriched = await buildEnrichedPrescriptions(prescriptions);
     res.json({ success: true, data: enriched });
   } catch (error) {
@@ -1177,117 +1241,134 @@ export async function getPrescriptions(req, res, next) {
   }
 }
 
-export async function createPrescription(req, res, next) {
-  try {
-    const {
-      rxId = "",
-      consultationDateTime = "",
-      patientCode = "P00124",
-      patientName = "Neha Kapoor",
-      patientAge = 28,
-      patientGender = "Female",
-      patientPhone = "",
-      patientCity = "",
-      doctorName = "Dr. Meera Sharma",
-      doctorRegNo = "",
-      registrationNumber = "",
-      doctorQualifications = "",
-      doctorContact = "",
-      clinicAddress = "",
-      digitalSignatureUrl = "",
-      diagnosis,
-      medicines,
-      instructions = "",
-      consultationMode = "Video",
-      consultationType = "First Consultation",
-      lastVisitDate = "",
-      patientConsent = "",
-      consentStatus = "",
-      knownAllergies = "",
-      chiefComplaints = "",
-      clinicalFindings = "",
-      lifestyleAdvice = "",
-      generalAdvice = "",
-      recommendedTests = "",
-      recommendedInvestigations = "",
-      redFlagWarning = "",
-      redFlagWarnings = "",
-      followUpSchedule = "",
-      followUpPlan = "",
-    } = req.body;
+async function preparePrescriptionPayload(body, res) {
+  const {
+    rxId = "",
+    consultationDateTime = "",
+    patientCode = "P00124",
+    patientName = "Neha Kapoor",
+    patientAge = 28,
+    patientGender = "Female",
+    patientPhone = "",
+    patientCity = "",
+    doctorName = "Dr. Meera Sharma",
+    doctorRegNo = "",
+    registrationNumber = "",
+    doctorQualifications = "",
+    doctorContact = "",
+    clinicAddress = "",
+    digitalSignatureUrl = "",
+    diagnosis = "",
+    medicines = [],
+    instructions = "",
+    consultationMode = "Video",
+    consultationType = "First Consultation",
+    lastVisitDate = "",
+    patientConsent = "",
+    consentStatus = "",
+    knownAllergies = "",
+    chiefComplaints = "",
+    clinicalFindings = "",
+    lifestyleAdvice = "",
+    generalAdvice = "",
+    recommendedTests = "",
+    recommendedInvestigations = "",
+    redFlagWarning = "",
+    redFlagWarnings = "",
+    followUpSchedule = "",
+    followUpPlan = "",
+    status = "Issued",
+  } = body || {};
 
-    await assertAcceptedConnection(patientCode, doctorName, res);
+  const targetStatus = status === "Draft" ? "Draft" : "Issued";
+  const isDraft = targetStatus === "Draft";
 
-    if (!diagnosis?.trim() || !Array.isArray(medicines) || medicines.length === 0) {
+  await assertAcceptedConnection(patientCode, doctorName, res);
+
+  const safeMedicines = Array.isArray(medicines)
+    ? medicines.filter((m) => String(m?.name || m?.medicineName || "").trim())
+    : [];
+
+  if (!isDraft && (!diagnosis?.trim() || safeMedicines.length === 0)) {
+    res.status(400);
+    throw new Error("Diagnosis and at least one medicine are required.");
+  }
+
+  const doc = await Doctor.findOne({ name: new RegExp(`^${escapeRegex(doctorName)}$`, "i") }).lean();
+  const resolvedRegNo = (doctorRegNo || registrationNumber || doc?.licenseNumber || "").trim();
+  const resolvedSignatureUrl = (digitalSignatureUrl || doc?.digitalSignatureUrl || "").trim();
+
+  if (!isDraft && !resolvedRegNo) {
+    res.status(400);
+    throw new Error("Medical Registration Number is required before issuing an e-prescription.");
+  }
+  if (!isDraft && !resolvedSignatureUrl) {
+    res.status(400);
+    throw new Error("Doctor Digital Signature URL is required before issuing an e-prescription.");
+  }
+
+  const normalizedMedicines = safeMedicines.map((m) => {
+    const rawName = String(m.name || m.medicineName || "").trim();
+    const blocked = findBlockedScheduleXDrug(rawName);
+    if (blocked) {
       res.status(400);
-      throw new Error("Diagnosis and at least one medicine are required.");
+      throw new Error(
+        `Blocked substance "${blocked.toUpperCase()}": Schedule X / NDPS drugs cannot be prescribed via teleconsultation (NDPS Act, 1985 & MoHFW Guidelines).`
+      );
     }
-
-    const doc = await Doctor.findOne({ name: new RegExp(`^${escapeRegex(doctorName)}$`, "i") }).lean();
-    const resolvedRegNo = (doctorRegNo || registrationNumber || doc?.licenseNumber || "").trim();
-    const resolvedSignatureUrl = (digitalSignatureUrl || doc?.digitalSignatureUrl || "").trim();
-
-    if (!resolvedRegNo) {
-      res.status(400);
-      throw new Error("Medical Registration Number is required before issuing an e-prescription.");
-    }
-    if (!resolvedSignatureUrl) {
-      res.status(400);
-      throw new Error("Doctor Digital Signature URL is required before issuing an e-prescription.");
-    }
-
-    const normalizedMedicines = medicines.map((m) => {
-      const rawName = String(m.name || m.medicineName || "").trim();
-      const blocked = findBlockedScheduleXDrug(rawName);
-      if (blocked) {
-        res.status(400);
-        throw new Error(
-          `Blocked substance "${blocked.toUpperCase()}": Schedule X / NDPS drugs cannot be prescribed via teleconsultation (NDPS Act, 1985 & MoHFW Guidelines).`
-        );
-      }
-      const strength = String(m.strength || "").trim().toUpperCase();
-      const fullName = strength && !rawName.toUpperCase().includes(strength)
+    const strength = String(m.strength || m.dosage || "").trim().toUpperCase();
+    const fullName =
+      strength && !rawName.toUpperCase().includes(strength)
         ? `${rawName.toUpperCase()} ${strength}`
         : rawName.toUpperCase();
-      return {
-        name: fullName,
-        dosage: String(m.dosage || strength || "").trim(),
-        frequency: String(m.frequency || m.dosageFrequency || "Once Daily").trim(),
-        duration: String(m.duration || "5 Days").trim(),
-        route: String(m.route || "Oral").trim(),
-        instructions: String(m.instructions || "").trim(),
-      };
-    });
+    return {
+      name: fullName,
+      dosage: String(m.dosage || strength || "").trim(),
+      frequency: String(m.frequency || m.dosageFrequency || "Once Daily").trim(),
+      duration: String(m.duration || "5 Days").trim(),
+      route: String(m.route || "Oral").trim(),
+      instructions: String(m.instructions || "").trim(),
+    };
+  });
 
-    const issuedDate = new Date().toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
+  const dateLabel = new Date().toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 
-    const patientRecord = await PatientRecord.findOne({ patientCode });
-    const allergiesText = knownAllergies?.trim()
-      ? knownAllergies.trim()
-      : (patientRecord?.allergies || []).length
-      ? patientRecord.allergies.map((a) => `${a.name} (${a.severity || "Moderate"})`).join(", ")
-      : "None Known";
+  const patientRecord = await PatientRecord.findOne({ patientCode });
+  const allergiesText = knownAllergies?.trim()
+    ? knownAllergies.trim()
+    : (patientRecord?.allergies || []).length
+    ? patientRecord.allergies.map((a) => `${a.name} (${a.severity || "Moderate"})`).join(", ")
+    : "None Known";
 
-    const rxCodeSuffix = String(Math.floor(1000 + Math.random() * 9000));
-    const resolvedAdvice = (generalAdvice || lifestyleAdvice || instructions || "Maintain adequate hydration and rest.").trim();
-    const resolvedTests = (recommendedInvestigations || recommendedTests || "None").trim();
-    const resolvedRedFlag = (
-      redFlagWarnings ||
-      redFlagWarning ||
-      "Difficulty breathing, persistent high fever, chest pain, or worsening symptoms"
-    ).trim();
-    const resolvedFollowUp = (
-      followUpPlan ||
-      followUpSchedule ||
-      "Tele-review on VitaBridge after 5 days or earlier if symptoms worsen"
-    ).trim();
-    const resolvedConsent = (consentStatus || patientConsent || "Implied - Patient Initiated").trim();
+  const rxCodeSuffix = String(Math.floor(1000 + Math.random() * 9000));
+  const resolvedAdvice = (
+    generalAdvice ||
+    lifestyleAdvice ||
+    instructions ||
+    (isDraft ? "" : "Maintain adequate hydration and rest.")
+  ).trim();
+  const resolvedTests = (recommendedInvestigations || recommendedTests || (isDraft ? "" : "None")).trim();
+  const resolvedRedFlag = (
+    redFlagWarnings ||
+    redFlagWarning ||
+    "Difficulty breathing, persistent high fever, chest pain, or worsening symptoms"
+  ).trim();
+  const resolvedFollowUp = (
+    followUpPlan ||
+    followUpSchedule ||
+    "Tele-review on VitaBridge after 5 days or earlier if symptoms worsen"
+  ).trim();
+  const resolvedConsent = (consentStatus || patientConsent || "Implied - Patient Initiated").trim();
 
-    const prescription = await Prescription.create({
+  return {
+    isDraft,
+    patientRecord,
+    dateLabel,
+    fields: {
       rxId: rxId || `VB-RX-${new Date().getFullYear()}-${rxCodeSuffix}`,
       consultationDateTime,
       patientCode,
@@ -1318,35 +1399,173 @@ export async function createPrescription(req, res, next) {
       recommendedTests: resolvedTests,
       redFlagWarning: resolvedRedFlag,
       followUpSchedule: resolvedFollowUp,
-      status: "Issued",
-      issuedDate,
-    });
+      status: targetStatus,
+      issuedDate: dateLabel,
+    },
+  };
+}
 
-    // Update the patient's EHR from the doctor's consultation/prescription
-    if (patientRecord) {
-      patientRecord.lastVisit = issuedDate;
-      patientRecord.medicalHistory.unshift({
-        title: diagnosis.trim(),
-        doctor: doctorName,
-        date: issuedDate,
-        summary: clinicalFindings.trim() || chiefComplaints.trim() || resolvedAdvice || "Consultation & digital prescription issued.",
-        category: "checkup",
-      });
-      for (const med of normalizedMedicines) {
-        patientRecord.prescriptions.unshift({
-          medicine: med.name,
-          dosage: med.dosage || med.name,
-          frequency: med.frequency || "Once Daily",
-          duration: med.duration || "1 Month",
-          doctor: doctorName,
-          date: issuedDate,
-        });
+function removePrescriptionFromEhr(prescription, patientRecord) {
+  if (!prescription || !patientRecord) return false;
+  const rxId = String(prescription.rxId || "").trim();
+  const prevHistoryLen = patientRecord.medicalHistory.length;
+  const prevRxLen = patientRecord.prescriptions.length;
+
+  const hasLinkedRxHistory = rxId && patientRecord.medicalHistory.some((item) => item.rxId === rxId);
+  if (hasLinkedRxHistory) {
+    patientRecord.medicalHistory = patientRecord.medicalHistory.filter((item) => item.rxId !== rxId);
+  } else {
+    let removedOne = false;
+    patientRecord.medicalHistory = patientRecord.medicalHistory.filter((item) => {
+      if (
+        !removedOne &&
+        item.doctor === prescription.doctorName &&
+        item.date === prescription.issuedDate &&
+        item.title === prescription.diagnosis
+      ) {
+        removedOne = true;
+        return false;
       }
-      await patientRecord.save();
+      return true;
+    });
+  }
+
+  const hasLinkedRxMeds = rxId && patientRecord.prescriptions.some((item) => item.rxId === rxId);
+  if (hasLinkedRxMeds) {
+    patientRecord.prescriptions = patientRecord.prescriptions.filter((item) => item.rxId !== rxId);
+  } else {
+    const medNames = new Set((prescription.medicines || []).map((m) => String(m.name || "").trim()));
+    patientRecord.prescriptions = patientRecord.prescriptions.filter((item) => {
+      if (
+        item.doctor === prescription.doctorName &&
+        item.date === prescription.issuedDate &&
+        medNames.has(String(item.medicine || "").trim())
+      ) {
+        medNames.delete(String(item.medicine || "").trim());
+        return false;
+      }
+      return true;
+    });
+  }
+
+  return (
+    patientRecord.medicalHistory.length !== prevHistoryLen ||
+    patientRecord.prescriptions.length !== prevRxLen
+  );
+}
+
+async function syncIssuedPrescriptionToEhr(prescription, patientRecord) {
+  if (!patientRecord || prescription.status !== "Issued") return;
+  patientRecord.lastVisit = prescription.issuedDate;
+  patientRecord.medicalHistory.unshift({
+    title: prescription.diagnosis,
+    doctor: prescription.doctorName,
+    date: prescription.issuedDate,
+    summary:
+      prescription.clinicalFindings ||
+      prescription.chiefComplaints ||
+      prescription.lifestyleAdvice ||
+      "Consultation & digital prescription issued.",
+    category: "checkup",
+    rxId: prescription.rxId || "",
+  });
+  for (const med of prescription.medicines || []) {
+    patientRecord.prescriptions.unshift({
+      medicine: med.name,
+      dosage: med.dosage || med.name,
+      frequency: med.frequency || "Once Daily",
+      duration: med.duration || "1 Month",
+      doctor: prescription.doctorName,
+      date: prescription.issuedDate,
+      rxId: prescription.rxId || "",
+    });
+  }
+  await patientRecord.save();
+}
+
+export async function createPrescription(req, res, next) {
+  try {
+    const { isDraft, patientRecord, fields } = await preparePrescriptionPayload(req.body, res);
+    const prescription = await Prescription.create(fields);
+
+    if (!isDraft) {
+      await syncIssuedPrescriptionToEhr(prescription, patientRecord);
     }
 
     const [enriched] = await buildEnrichedPrescriptions([prescription]);
     res.status(201).json({ success: true, data: enriched });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updatePrescription(req, res, next) {
+  try {
+    const existing = await Prescription.findById(req.params.id);
+    if (!existing) {
+      res.status(404);
+      throw new Error("Prescription not found.");
+    }
+
+    const previousSnapshot = existing.toObject();
+    const wasDraft = existing.status === "Draft";
+    const { isDraft, patientRecord, fields } = await preparePrescriptionPayload(
+      {
+        ...previousSnapshot,
+        ...req.body,
+        rxId: req.body?.rxId || existing.rxId,
+      },
+      res
+    );
+
+    if (!wasDraft && !isDraft && previousSnapshot.issuedDate) {
+      fields.issuedDate = previousSnapshot.issuedDate;
+    }
+
+    Object.assign(existing, fields);
+    await existing.save();
+
+    if (!wasDraft) {
+      const prevRecord =
+        patientRecord && previousSnapshot.patientCode === existing.patientCode
+          ? patientRecord
+          : await PatientRecord.findOne({ patientCode: previousSnapshot.patientCode });
+      if (prevRecord) {
+        const changed = removePrescriptionFromEhr(previousSnapshot, prevRecord);
+        if (changed && (!patientRecord || prevRecord._id.toString() !== patientRecord._id.toString() || isDraft)) {
+          await prevRecord.save();
+        }
+      }
+    }
+
+    if (!isDraft && patientRecord) {
+      await syncIssuedPrescriptionToEhr(existing, patientRecord);
+    }
+
+    const [enriched] = await buildEnrichedPrescriptions([existing]);
+    res.json({ success: true, data: enriched });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function deletePrescription(req, res, next) {
+  try {
+    const existing = await Prescription.findById(req.params.id);
+    if (!existing) {
+      res.status(404);
+      throw new Error("Prescription not found.");
+    }
+
+    if (existing.status === "Issued") {
+      const patientRecord = await PatientRecord.findOne({ patientCode: existing.patientCode });
+      if (patientRecord && removePrescriptionFromEhr(existing, patientRecord)) {
+        await patientRecord.save();
+      }
+    }
+
+    await existing.deleteOne();
+    res.json({ success: true, message: "Prescription deleted successfully.", id: existing._id });
   } catch (error) {
     next(error);
   }

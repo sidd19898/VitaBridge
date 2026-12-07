@@ -22,6 +22,8 @@ import {
   saveAppointmentNotes,
   getPrescriptions,
   createPrescription,
+  updatePrescription,
+  deletePrescription,
   aiAssistantChat,
   recommendDoctorsByAi,
   getTeleconsultMessages,
@@ -48,6 +50,7 @@ router.patch("/appointments/:id/reschedule", rescheduleAppointment);
 router.post("/appointments/:id/notes", saveAppointmentNotes);
 router.patch("/appointments/:id", updateAppointment);
 router.route("/prescriptions").get(getPrescriptions).post(createPrescription);
+router.route("/prescriptions/:id").patch(updatePrescription).delete(deletePrescription);
 router.post("/ai/chat", aiAssistantChat);
 router.post("/ai/recommend-doctors", recommendDoctorsByAi);
 router.route("/teleconsult/messages").get(getTeleconsultMessages).post(createTeleconsultMessage);

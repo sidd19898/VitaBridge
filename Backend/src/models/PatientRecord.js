@@ -40,6 +40,7 @@ const patientRecordSchema = new mongoose.Schema(
         date: String,
         summary: String,
         category: { type: String, default: "checkup" },
+        rxId: { type: String, default: "" },
       },
     ],
     prescriptions: [
@@ -50,6 +51,7 @@ const patientRecordSchema = new mongoose.Schema(
         duration: String,
         doctor: String,
         date: String,
+        rxId: { type: String, default: "" },
       },
     ],
     labReports: [

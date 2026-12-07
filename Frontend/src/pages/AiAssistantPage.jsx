@@ -25,6 +25,7 @@ import {
 import { PortalLayout } from "../components/PortalLayout";
 import { DoctorAvatar } from "../components/DoctorAvatar";
 import { DoctorReviewsModal } from "../components/DoctorReviewsModal";
+import { PaginationControls } from "../components/PaginationControls";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 
@@ -63,6 +64,10 @@ export function AiAssistantPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [thread, setThread] = useState(INITIAL_THREAD);
+  const [mainTab, setMainTab] = useState("chat");
+  const [toolTab, setToolTab] = useState("symptom");
+  const [chatPage, setChatPage] = useState(1);
+  const [docPage, setDocPage] = useState(1);
   const [input, setInput] = useState("");
   const [symptomInput, setSymptomInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -100,17 +105,19 @@ export function AiAssistantPage() {
   const bestDoctorsRef = useRef(null);
   const fileInputRef = useRef(null);
 
-  // Scroll ONLY inside the chat message container — never pull the page away to the bottom section!
-  useEffect(() => {
-    if (chatBoxRef.current) {
-      chatBoxRef.current.scrollTo({
-        top: chatBoxRef.current.scrollHeight,
-        behavior: "smooth",
-      });
-    }
-  }, [thread.length, loading]);
+  const AI_PER_PAGE = 2;
+  const totalChatPages = Math.max(1, Math.ceil(thread.length / AI_PER_PAGE));
+  const safeChatPage = Math.min(chatPage, totalChatPages);
+  const pagedThread = thread.slice(
+    (safeChatPage - 1) * AI_PER_PAGE,
+    safeChatPage * AI_PER_PAGE
+  );
 
-  async function findBestDoctors(issueText = issueQuery, spec = specialtyFilter, scrollIntoView = false) {
+  useEffect(() => {
+    setChatPage(Math.max(1, Math.ceil(thread.length / AI_PER_PAGE)));
+  }, [thread.length]);
+
+  async function findBestDoctors(issueText = issueQuery, spec = specialtyFilter, switchToTab = false) {
     setRecLoading(true);
     try {
       const res = await api.recommendDoctorsByAi({
@@ -119,10 +126,9 @@ export function AiAssistantPage() {
       });
       setRecommendedDoctors(res.data?.doctors || []);
       setTargetSpecialty(res.data?.targetSpecialty || "");
-      if (scrollIntoView) {
-        setTimeout(() => {
-          bestDoctorsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-        }, 120);
+      setDocPage(1);
+      if (switchToTab) {
+        setMainTab("doctors");
       }
     } catch {
       // ignore
@@ -259,57 +265,118 @@ export function AiAssistantPage() {
         </div>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "0.88fr 1.32fr", gap: "1.25rem", marginBottom: "1.35rem" }}>
-        {/* Left Tools Column */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+      <div className="vb-tabs" style={{ marginBottom: "0.75rem" }}>
+        <button
+          type="button"
+          className={`vb-tab${mainTab === "chat" ? " active" : ""}`}
+          onClick={() => setMainTab("chat")}
+        >
+          <Bot size={15} /> AI Doctor Chat
+        </button>
+        <button
+          type="button"
+          className={`vb-tab${mainTab === "doctors" ? " active" : ""}`}
+          onClick={() => setMainTab("doctors")}
+        >
+          <Award size={15} /> Best Doctor Matcher ({recommendedDoctors.length})
+        </button>
+      </div>
+
+      {mainTab === "chat" ? (
+      <div style={{ display: "grid", gridTemplateColumns: "0.86fr 1.34fr", gap: "1rem", flex: 1, minHeight: 0, overflow: "hidden" }}>
+        {/* Left Tools Card (Tabbed for strict 100vh) */}
+        <div className="vb-card" style={{ padding: "1rem 1.15rem", display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden" }}>
+          <div style={{ display: "flex", gap: "0.4rem", marginBottom: "0.85rem", flexWrap: "wrap" }}>
+            {[
+              { id: "symptom", label: "Symptom Checker", Icon: Stethoscope },
+              { id: "report", label: "Report", Icon: FileText },
+              { id: "prompts", label: "Quick Prompts", Icon: Lightbulb },
+            ].map((t) => {
+              const Icon = t.Icon;
+              const active = toolTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setToolTab(t.id)}
+                  style={{
+                    flex: 1,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 4,
+                    padding: "0.42rem 0.55rem",
+                    borderRadius: 10,
+                    border: active ? "1.5px solid #0b848c" : "1px solid #d9e7f3",
+                    background: active ? "#e4f6f7" : "#f8fbfd",
+                    color: active ? "#075b67" : "#3d5575",
+                    fontSize: "0.78rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  <Icon size={13} /> {t.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {toolTab === "symptom" && (
           <div
-            className="vb-card"
             style={{
-              padding: "1.2rem",
+              flex: 1,
+              borderRadius: 14,
+              padding: "1.05rem",
               background: "linear-gradient(180deg, #e7f6fa 0%, #f1f9fc 100%)",
+              border: "1px solid #d5ecf2",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "0.65rem" }}>
-              <div
+            <div>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "0.75rem" }}>
+                <div
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: "50%",
+                    background: "#d5eff5",
+                    display: "grid",
+                    placeItems: "center",
+                    flexShrink: 0,
+                  }}
+                >
+                  <Stethoscope size={22} color="#0b848c" />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: "1.04rem" }}>Symptom Checker &amp; Triage</h3>
+                  <p style={{ fontSize: "0.8rem", color: "#364f70" }}>
+                    Describe your issue for AI doctor suggestions
+                  </p>
+                </div>
+              </div>
+              <textarea
+                rows={4}
+                placeholder="e.g. skin rash with itching, or chest tightness, or fever for 2 days..."
+                value={symptomInput}
+                onChange={(e) => setSymptomInput(e.target.value)}
                 style={{
-                  width: 48,
-                  height: 48,
-                  borderRadius: "50%",
-                  background: "#d5eff5",
-                  display: "grid",
-                  placeItems: "center",
-                  flexShrink: 0,
+                  width: "100%",
+                  border: "1px solid #cce3ef",
+                  borderRadius: 10,
+                  padding: "0.6rem 0.75rem",
+                  fontSize: "0.85rem",
+                  background: "#ffffff",
+                  resize: "none",
                 }}
-              >
-                <Stethoscope size={24} color="#0b848c" />
-              </div>
-              <div>
-                <h3 style={{ fontSize: "1.08rem" }}>Symptom Checker &amp; Triage</h3>
-                <p style={{ fontSize: "0.8rem", color: "#364f70" }}>
-                  Describe your issue for AI doctor suggestions
-                </p>
-              </div>
+              />
             </div>
-            <textarea
-              rows={2}
-              placeholder="e.g. skin rash with itching, or chest tightness, or fever for 2 days..."
-              value={symptomInput}
-              onChange={(e) => setSymptomInput(e.target.value)}
-              style={{
-                width: "100%",
-                border: "1px solid #cce3ef",
-                borderRadius: 10,
-                padding: "0.55rem 0.75rem",
-                fontSize: "0.84rem",
-                background: "#ffffff",
-                marginBottom: "0.65rem",
-                resize: "vertical",
-              }}
-            />
             <button
               type="button"
               className="vb-btn-primary-rect"
-              style={{ width: "100%" }}
+              style={{ width: "100%", marginTop: "0.75rem" }}
               onClick={() => {
                 const promptText =
                   symptomInput.trim() || "Check my symptoms: mild fever, cough, and fatigue";
@@ -320,13 +387,15 @@ export function AiAssistantPage() {
               Ask AI Doctor <ArrowRight size={16} />
             </button>
           </div>
+          )}
 
-          <div className="vb-card" style={{ padding: "1.15rem" }}>
+          {toolTab === "report" && (
+          <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "0.5rem 0" }}>
             <div style={{ display: "flex", alignItems: "center", gap: "0.85rem", marginBottom: "0.85rem" }}>
               <div
                 style={{
-                  width: 48,
-                  height: 48,
+                  width: 46,
+                  height: 46,
                   borderRadius: "50%",
                   background: "#e1f4f6",
                   display: "grid",
@@ -338,8 +407,8 @@ export function AiAssistantPage() {
               </div>
               <div>
                 <h4 style={{ fontSize: "1.03rem", marginBottom: 2 }}>Smart Report Summarizer</h4>
-                <p style={{ fontSize: "0.82rem", color: "#4e6785", lineHeight: 1.4 }}>
-                  Upload or paste your lab report for a plain-language AI breakdown.
+                <p style={{ fontSize: "0.82rem", color: "#4e6785", lineHeight: 1.45 }}>
+                  Upload a `.txt`/`.csv` lab file or paste test metrics for a clear plain-language breakdown and specialist recommendation.
                 </p>
               </div>
             </div>
@@ -352,14 +421,10 @@ export function AiAssistantPage() {
               <Upload size={16} /> Upload / Paste Lab Report
             </button>
           </div>
+          )}
 
-          {/* Quick Symptom Prompts + Add Custom Prompt */}
-          <div className="vb-card" style={{ padding: "1.1rem" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", fontWeight: 700, marginBottom: "0.65rem" }}>
-              <Lightbulb size={18} color="#0b848c" />
-              <span>Quick Symptom Prompts</span>
-            </div>
-
+          {toolTab === "prompts" && (
+          <div style={{ flex: 1, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>
             <form onSubmit={handleAddQuickPrompt} style={{ display: "flex", gap: "0.4rem", marginBottom: "0.75rem" }}>
               <input
                 type="text"
@@ -379,8 +444,8 @@ export function AiAssistantPage() {
               </button>
             </form>
 
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
-              {quickPrompts.map((q) => (
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
+              {quickPrompts.slice(0, 6).map((q) => (
                 <button
                   key={q}
                   type="button"
@@ -389,7 +454,7 @@ export function AiAssistantPage() {
                     background: "#eef4fb",
                     border: "1px solid #d9e7f5",
                     borderRadius: 10,
-                    padding: "0.42rem 0.72rem",
+                    padding: "0.48rem 0.72rem",
                     fontSize: "0.8rem",
                     color: "#0C2454",
                     cursor: "pointer",
@@ -401,26 +466,28 @@ export function AiAssistantPage() {
               ))}
             </div>
           </div>
+          )}
         </div>
 
-        {/* Right AI Chat Window */}
-        <div className="vb-card" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "1.1rem 1.25rem" }}>
-          <div>
+        {/* Right AI Chat Window (Paginated for non-scrolling 100vh) */}
+        <div className="vb-card" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", padding: "0.95rem 1.15rem", minHeight: 0, overflow: "hidden" }}>
+          <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
             <div
               style={{
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
-                paddingBottom: "0.85rem",
+                paddingBottom: "0.65rem",
                 borderBottom: "1px solid #e6f0f8",
-                marginBottom: "1rem",
+                marginBottom: "0.75rem",
+                flexShrink: 0,
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
                 <div
                   style={{
-                    width: 46,
-                    height: 46,
+                    width: 40,
+                    height: 40,
                     borderRadius: "50%",
                     background: "linear-gradient(135deg, #d7f3f6 0%, #eff8fc 100%)",
                     border: "1.5px solid #96dce2",
@@ -429,14 +496,14 @@ export function AiAssistantPage() {
                     position: "relative",
                   }}
                 >
-                  <Bot size={24} color="#0b848c" />
+                  <Bot size={20} color="#0b848c" />
                   <span
                     style={{
                       position: "absolute",
                       right: 1,
                       bottom: 1,
-                      width: 11,
-                      height: 11,
+                      width: 10,
+                      height: 10,
                       borderRadius: "50%",
                       background: "#10b981",
                       border: "2px solid #fff",
@@ -444,30 +511,53 @@ export function AiAssistantPage() {
                   />
                 </div>
                 <div>
-                  <h3 style={{ fontSize: "1.06rem" }}>VitaBridge AI Doctor</h3>
-                  <div style={{ fontSize: "0.8rem", color: "#526a88" }}>
-                    Free AI medical assistant · Detailed guidance &amp; preventive precautions
+                  <h3 style={{ fontSize: "1.02rem" }}>VitaBridge AI Doctor</h3>
+                  <div style={{ fontSize: "0.76rem", color: "#526a88" }}>
+                    Detailed guidance &amp; preventive precautions
                   </div>
                 </div>
               </div>
-              <button
-                type="button"
-                className="vb-btn-outline-rect"
-                title="Clear conversation"
-                onClick={() => {
-                  setThread(INITIAL_THREAD);
-                  setHighlightIndex(-1);
-                }}
-              >
-                <Trash2 size={16} />
-              </button>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
+                {totalChatPages > 1 && (
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.3rem", fontSize: "0.76rem", color: "#3d5575", fontWeight: 600 }}>
+                    <button
+                      type="button"
+                      disabled={safeChatPage <= 1}
+                      onClick={() => setChatPage((p) => Math.max(1, p - 1))}
+                      style={{ border: "1px solid #d5e3ef", background: "#fff", borderRadius: 7, padding: "0.2rem 0.5rem", cursor: safeChatPage <= 1 ? "not-allowed" : "pointer" }}
+                    >
+                      Earlier
+                    </button>
+                    <span>{safeChatPage}/{totalChatPages}</span>
+                    <button
+                      type="button"
+                      disabled={safeChatPage >= totalChatPages}
+                      onClick={() => setChatPage((p) => Math.min(totalChatPages, p + 1))}
+                      style={{ border: "1px solid #d5e3ef", background: "#fff", borderRadius: 7, padding: "0.2rem 0.5rem", cursor: safeChatPage >= totalChatPages ? "not-allowed" : "pointer" }}
+                    >
+                      Newer
+                    </button>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="vb-btn-outline-rect"
+                  title="Clear conversation"
+                  onClick={() => {
+                    setThread(INITIAL_THREAD);
+                    setHighlightIndex(-1);
+                  }}
+                >
+                  <Trash2 size={15} />
+                </button>
+              </div>
             </div>
 
             <div
               ref={chatBoxRef}
-              style={{ display: "flex", flexDirection: "column", gap: "1rem", maxHeight: 430, overflowY: "auto", paddingRight: 4 }}
+              style={{ display: "flex", flexDirection: "column", gap: "0.75rem", flex: 1, minHeight: 0, overflow: "hidden" }}
             >
-              {thread.map((msg, idx) =>
+              {pagedThread.map((msg, idx) =>
                 msg.sender === "user" ? (
                   <motion.div
                     key={idx}
@@ -684,16 +774,24 @@ export function AiAssistantPage() {
           </div>
         </div>
       </div>
-
-      {/* Find Best Doctor for Treatment (Qualification + Patient Reviews) */}
-      <div ref={bestDoctorsRef} className="vb-card" style={{ padding: "1.3rem 1.45rem" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem", marginBottom: "1rem" }}>
+      ) : (() => {
+        const DOCS_PER_PAGE = 3;
+        const totalDocPages = Math.max(1, Math.ceil(recommendedDoctors.length / DOCS_PER_PAGE));
+        const safeDocPage = Math.min(docPage, totalDocPages);
+        const pagedDoctors = recommendedDoctors.slice(
+          (safeDocPage - 1) * DOCS_PER_PAGE,
+          safeDocPage * DOCS_PER_PAGE
+        );
+        return (
+      /* Find Best Doctor for Treatment (Qualification + Patient Reviews) */
+      <div ref={bestDoctorsRef} className="vb-card" style={{ padding: "1.1rem 1.3rem", flex: 1, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem", marginBottom: "0.75rem", flexShrink: 0 }}>
           <div>
-            <h2 style={{ fontSize: "1.25rem", fontWeight: 800, color: "#0C2454", display: "flex", alignItems: "center", gap: 8 }}>
-              <Award size={21} color="#0b848c" />
+            <h2 style={{ fontSize: "1.18rem", fontWeight: 800, color: "#0C2454", display: "flex", alignItems: "center", gap: 8 }}>
+              <Award size={20} color="#0b848c" />
               Find Best Doctor for Your Treatment
             </h2>
-            <p style={{ fontSize: "0.85rem", color: "#526a88" }}>
+            <p style={{ fontSize: "0.82rem", color: "#526a88" }}>
               AI ranks verified doctors based on medical qualifications, experience, specialty match, and patient reviews.
             </p>
           </div>
@@ -709,7 +807,7 @@ export function AiAssistantPage() {
             e.preventDefault();
             findBestDoctors(issueQuery, specialtyFilter, false);
           }}
-          style={{ display: "grid", gridTemplateColumns: "1fr auto auto", gap: "0.65rem", marginBottom: "1.15rem" }}
+          style={{ display: "grid", gridTemplateColumns: "1fr auto auto", gap: "0.65rem", marginBottom: "0.9rem", flexShrink: 0 }}
         >
           <input
             type="text"
@@ -719,8 +817,8 @@ export function AiAssistantPage() {
             style={{
               border: "1px solid #cbdbe8",
               borderRadius: 10,
-              padding: "0.6rem 0.85rem",
-              fontSize: "0.88rem",
+              padding: "0.55rem 0.85rem",
+              fontSize: "0.86rem",
             }}
           />
           <select
@@ -732,8 +830,8 @@ export function AiAssistantPage() {
             style={{
               border: "1px solid #cbdbe8",
               borderRadius: 10,
-              padding: "0.6rem 0.75rem",
-              fontSize: "0.86rem",
+              padding: "0.55rem 0.75rem",
+              fontSize: "0.85rem",
               background: "#fff",
             }}
           >
@@ -747,8 +845,8 @@ export function AiAssistantPage() {
           </button>
         </form>
 
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "1rem" }}>
-          {recommendedDoctors.map((doc, index) => (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "0.85rem", flex: 1, minHeight: 0, overflow: "hidden" }}>
+          {pagedDoctors.map((doc, index) => (
             <motion.div
               key={doc._id || doc.name}
               whileHover={{ y: -4 }}
@@ -831,7 +929,17 @@ export function AiAssistantPage() {
             </motion.div>
           ))}
         </div>
+        <PaginationControls
+          page={safeDocPage}
+          totalPages={totalDocPages}
+          totalItems={recommendedDoctors.length}
+          pageSize={DOCS_PER_PAGE}
+          itemLabel="doctors"
+          onPageChange={setDocPage}
+        />
       </div>
+        );
+      })()}
 
       {/* Report Upload / Paste Modal */}
       {reportModalOpen && (

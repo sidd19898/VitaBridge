@@ -6,16 +6,19 @@ import {
   VideoOff,
   Volume2,
   VolumeX,
-  Phone,
   PhoneCall,
   PhoneOff,
   Maximize2,
   Minimize2,
+  MonitorUp,
+  MessageSquare,
+  Signal,
+  Phone,
 } from "lucide-react";
 import { formatCallDuration } from "../hooks/useTeleconsultRoom";
 
 /**
- * Shared live WebRTC video/audio call stage rendered by both Doctor and Patient Telemedicine pages.
+ * Shared live WebRTC video/audio PiP call stage matching the VitaBridge Telemedicine reference UI.
  */
 export function LiveVideoCallStage({
   room,
@@ -23,9 +26,13 @@ export function LiveVideoCallStage({
   localLabel = "You",
   remoteFallbackImg = "/images/doctor-meera.jpg",
   localFallbackImg = "/images/patient-siddhant.jpg",
-  minHeight = 320,
+  minHeight = 280,
   canStartCall = true,
-  splitRatio = "1fr 1fr",
+  preferredCallMode = "video",
+  showChatButton = true,
+  onOpenChat,
+  onEndConsultation,
+  leaveLabel = "End Consultation",
 }) {
   const [expanded, setExpanded] = useState(false);
 
@@ -38,6 +45,7 @@ export function LiveVideoCallStage({
     muted,
     cameraOff,
     speakerMuted,
+    screenSharing,
     hasLocalVideo,
     hasRemoteVideo,
     mediaNotice,
@@ -52,227 +60,116 @@ export function LiveVideoCallStage({
     toggleMute,
     toggleCamera,
     toggleSpeaker,
+    toggleScreenShare,
   } = room;
 
   const isCallActive = callState === "connected" || callState === "calling";
+  const isAudioCall = callState !== "idle" ? callMode === "audio" : preferredCallMode === "audio";
+
+  const statusDotColor =
+    callState === "connected"
+      ? "#22c55e"
+      : callState === "calling" || callState === "incoming"
+      ? "#f59e0b"
+      : peerOnline
+      ? "#22c55e"
+      : "#94a3b8";
+
+  const topPillText = !socketConnected
+    ? `Connecting • ${remoteLabel}`
+    : callState === "connected"
+    ? `Live • ${remoteLabel} (${formatCallDuration(callSeconds)})`
+    : callState === "calling"
+    ? `Calling ${remoteLabel}...`
+    : callState === "incoming"
+    ? `Incoming ${incomingCall?.callMode || "video"} call...`
+    : peerOnline
+    ? `${remoteLabel} • Online`
+    : remoteLabel;
+
+  function renderDockButton({ icon, label, onClick, activeBg = "rgba(255,255,255,0.16)", danger = false, disabled = false, title }) {
+    return (
+      <button
+        type="button"
+        title={title || label}
+        disabled={disabled}
+        onClick={onClick}
+        style={{
+          background: "transparent",
+          border: "none",
+          padding: 0,
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          gap: 3,
+          color: "#f8fafc",
+          cursor: disabled ? "not-allowed" : "pointer",
+          opacity: disabled ? 0.55 : 1,
+          minWidth: 56,
+        }}
+      >
+        <span
+          style={{
+            width: 36,
+            height: 36,
+            borderRadius: "50%",
+            background: danger ? "#ef4444" : activeBg,
+            display: "grid",
+            placeItems: "center",
+            boxShadow: danger ? "0 4px 12px rgba(239, 68, 68, 0.45)" : "none",
+            transition: "transform 0.15s ease, background 0.15s ease",
+          }}
+        >
+          {icon}
+        </span>
+        <span style={{ fontSize: "0.68rem", fontWeight: 600, letterSpacing: "0.01em", whiteSpace: "nowrap" }}>
+          {label}
+        </span>
+      </button>
+    );
+  }
 
   return (
-    <div style={{ background: "#141d26", color: "#ffffff", position: "relative", borderRadius: 14, overflow: "hidden" }}>
-      {/* Top Status Strip */}
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          padding: "0.6rem 1rem",
-          background: "rgba(15, 23, 34, 0.92)",
-          gap: "0.75rem",
-          flexWrap: "wrap",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", fontSize: "0.84rem", fontWeight: 600 }}>
-          <span
-            style={{
-              width: 9,
-              height: 9,
-              borderRadius: "50%",
-              background:
-                callState === "connected"
-                  ? "#22c55e"
-                  : callState === "calling" || callState === "incoming"
-                  ? "#f59e0b"
-                  : peerOnline
-                  ? "#14b8a6"
-                  : "#64748b",
-            }}
-          />
-          <span>
-            {!socketConnected
-              ? "Connecting to live signaling server..."
-              : callState === "connected"
-              ? `Live ${callMode === "audio" ? "Audio" : "Video"} Consultation • ${formatCallDuration(callSeconds)}`
-              : callState === "calling"
-              ? `Calling ${remoteLabel}...`
-              : callState === "incoming"
-              ? `Incoming ${incomingCall?.callMode || "video"} call from ${incomingCall?.callerName || remoteLabel}`
-              : peerOnline
-              ? `${remoteLabel} is online in room`
-              : `Waiting for ${remoteLabel} to join room`}
-          </span>
-        </div>
+    <div
+      style={{
+        background: "#0f172a",
+        color: "#ffffff",
+        position: expanded ? "fixed" : "relative",
+        inset: expanded ? 18 : undefined,
+        zIndex: expanded ? 130 : undefined,
+        borderRadius: 16,
+        overflow: "hidden",
+        height: expanded ? "auto" : "100%",
+        minHeight,
+        display: "flex",
+        flexDirection: "column",
+        boxShadow: expanded ? "0 24px 70px rgba(2, 6, 23, 0.65)" : "0 8px 24px rgba(15, 23, 42, 0.12)",
+      }}
+    >
+      {/* Dedicated Remote Speaker Audio Element */}
+      <audio
+        ref={remoteAudioRef}
+        autoPlay
+        playsInline
+        style={{ width: 0, height: 0, position: "absolute", opacity: 0, pointerEvents: "none" }}
+      />
 
-        <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
-          {callState === "idle" && canStartCall && (
-            <>
-              <button
-                type="button"
-                onClick={() => startCall("audio")}
-                style={{
-                  background: "#24313f",
-                  border: "1px solid #3b4e63",
-                  color: "#fff",
-                  borderRadius: 8,
-                  padding: "0.35rem 0.7rem",
-                  fontSize: "0.78rem",
-                  fontWeight: 600,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 5,
-                  cursor: "pointer",
-                }}
-              >
-                <Phone size={13} /> Audio Call
-              </button>
-              <button
-                type="button"
-                onClick={() => startCall("video")}
-                style={{
-                  background: "#0a8d86",
-                  border: "none",
-                  color: "#fff",
-                  borderRadius: 8,
-                  padding: "0.35rem 0.75rem",
-                  fontSize: "0.78rem",
-                  fontWeight: 600,
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 5,
-                  cursor: "pointer",
-                }}
-              >
-                <Video size={13} /> Start Video Call
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            title={expanded ? "Minimize" : "Maximize"}
-            onClick={() => setExpanded((v) => !v)}
-            style={{ background: "#24313f", border: "none", color: "#fff", borderRadius: 8, padding: "0.35rem 0.5rem", cursor: "pointer" }}
-          >
-            {expanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-          </button>
-          {isCallActive && (
-            <button
-              type="button"
-              onClick={endCall}
-              style={{
-                background: "#dc2626",
-                border: "none",
-                color: "#fff",
-                borderRadius: 8,
-                padding: "0.35rem 0.75rem",
-                fontSize: "0.8rem",
-                fontWeight: 600,
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 5,
-                cursor: "pointer",
-              }}
-            >
-              <PhoneOff size={14} /> End Call
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Incoming Call Overlay Banner */}
-      {callState === "incoming" && (
-        <div
+      {/* Main Remote Feed */}
+      <div style={{ position: "relative", flex: 1, minHeight: 0, overflow: "hidden", background: "#111c2d" }}>
+        <video
+          ref={remoteVideoRef}
+          autoPlay
+          playsInline
+          muted
           style={{
-            background: "linear-gradient(90deg, #065f46 0%, #0a8d86 100%)",
-            padding: "0.65rem 1rem",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: "0.75rem",
-            flexWrap: "wrap",
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            display: hasRemoteVideo && !isAudioCall ? "block" : "none",
           }}
-        >
-          <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", fontWeight: 700, fontSize: "0.88rem" }}>
-            <PhoneCall size={18} />
-            <span>
-              {incomingCall?.callerName || remoteLabel} is calling ({incomingCall?.callMode === "audio" ? "Audio" : "Video"})...
-            </span>
-          </div>
-          <div style={{ display: "flex", gap: "0.5rem" }}>
-            <button
-              type="button"
-              onClick={rejectIncomingCall}
-              style={{
-                background: "#dc2626",
-                border: "none",
-                color: "#fff",
-                borderRadius: 8,
-                padding: "0.4rem 0.85rem",
-                fontWeight: 600,
-                fontSize: "0.82rem",
-                cursor: "pointer",
-              }}
-            >
-              Decline
-            </button>
-            <button
-              type="button"
-              onClick={acceptIncomingCall}
-              style={{
-                background: "#ffffff",
-                border: "none",
-                color: "#065f46",
-                borderRadius: 8,
-                padding: "0.4rem 0.95rem",
-                fontWeight: 700,
-                fontSize: "0.82rem",
-                cursor: "pointer",
-              }}
-            >
-              Answer Call
-            </button>
-          </div>
-        </div>
-      )}
-
-      {mediaNotice && (
-        <div
-          style={{
-            background: "rgba(245, 158, 11, 0.16)",
-            color: "#fde68a",
-            fontSize: "0.76rem",
-            padding: "0.35rem 1rem",
-            borderBottom: "1px solid rgba(255,255,255,0.08)",
-          }}
-        >
-          {mediaNotice}
-        </div>
-      )}
-
-      {/* Dedicated Remote Speaker Audio Element (never display:none so mobile/desktop speakers play reliably) */}
-      <audio ref={remoteAudioRef} autoPlay playsInline style={{ width: 0, height: 0, position: "absolute", opacity: 0, pointerEvents: "none" }} />
-
-      {/* Video Grid */}
-      <div
-        className="vb-video-split"
-        style={{
-          gridTemplateColumns: splitRatio,
-          height: expanded ? Math.max(460, minHeight + 130) : minHeight,
-          position: "relative",
-        }}
-      >
-        {/* Remote Stream Panel (video muted because audio plays cleanly through remoteAudioRef) */}
-        <div style={{ position: "relative", overflow: "hidden", background: "#0f1722" }}>
-          <video
-            ref={remoteVideoRef}
-            autoPlay
-            playsInline
-            muted
-            style={{
-              width: "100%",
-              height: "100%",
-              objectFit: "cover",
-              display: hasRemoteVideo ? "block" : "none",
-            }}
-          />
-          {!hasRemoteVideo && (
+        />
+        {(!hasRemoteVideo || isAudioCall) && (
+          <>
             <img
               src={remoteFallbackImg}
               alt={remoteLabel}
@@ -280,30 +177,297 @@ export function LiveVideoCallStage({
                 width: "100%",
                 height: "100%",
                 objectFit: "cover",
-                objectPosition: "top center",
-                opacity: 1,
-                filter: "contrast(1.03) saturate(1.04)",
+                objectPosition: "center 20%",
+                filter: isAudioCall ? "brightness(0.75) blur(1px)" : "contrast(1.03) saturate(1.04)",
               }}
             />
-          )}
+            {isAudioCall && (
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  display: "grid",
+                  placeItems: "center",
+                  pointerEvents: "none",
+                }}
+              >
+                <div
+                  style={{
+                    background: "rgba(15, 23, 42, 0.72)",
+                    backdropFilter: "blur(8px)",
+                    border: "1px solid rgba(255,255,255,0.22)",
+                    borderRadius: 16,
+                    padding: "0.75rem 1.25rem",
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "0.6rem",
+                    fontSize: "0.86rem",
+                    fontWeight: 700,
+                  }}
+                >
+                  <Phone size={18} color="#34d399" />
+                  <span>
+                    {callState === "connected"
+                      ? `Audio Call Active • ${formatCallDuration(callSeconds)}`
+                      : "Audio Consultation Mode"}
+                  </span>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* Top-Left Live Participant Badge */}
+        <div
+          style={{
+            position: "absolute",
+            top: 12,
+            left: 12,
+            background: "rgba(15, 23, 42, 0.62)",
+            backdropFilter: "blur(8px)",
+            padding: "0.3rem 0.72rem",
+            borderRadius: 9999,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "0.45rem",
+            fontSize: "0.78rem",
+            fontWeight: 600,
+            zIndex: 4,
+          }}
+        >
           <span
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: "50%",
+              background: statusDotColor,
+              boxShadow: `0 0 0 3px ${statusDotColor}33`,
+            }}
+          />
+          <span>{topPillText}</span>
+        </div>
+
+        {/* Top-Right Status & Expand Controls */}
+        <div
+          style={{
+            position: "absolute",
+            top: 12,
+            right: 12,
+            display: "flex",
+            alignItems: "center",
+            gap: "0.45rem",
+            zIndex: 4,
+          }}
+        >
+          <button
+            type="button"
+            title={speakerMuted ? "Unmute Speaker" : "Mute Speaker"}
+            onClick={toggleSpeaker}
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: 9,
+              border: "none",
+              background: speakerMuted ? "rgba(220, 38, 38, 0.88)" : "rgba(15, 23, 42, 0.6)",
+              backdropFilter: "blur(6px)",
+              color: "#fff",
+              display: "grid",
+              placeItems: "center",
+              cursor: "pointer",
+            }}
+          >
+            {speakerMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+          </button>
+          <span
+            title={socketConnected ? "Connection Strong" : "Reconnecting"}
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: 9,
+              background: "rgba(15, 23, 42, 0.6)",
+              backdropFilter: "blur(6px)",
+              color: socketConnected ? "#4ade80" : "#fbbf24",
+              display: "grid",
+              placeItems: "center",
+            }}
+          >
+            <Signal size={15} />
+          </span>
+          <button
+            type="button"
+            title={expanded ? "Exit Fullscreen" : "Expand Video"}
+            onClick={() => setExpanded((v) => !v)}
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: 9,
+              border: "none",
+              background: "rgba(15, 23, 42, 0.6)",
+              backdropFilter: "blur(6px)",
+              color: "#fff",
+              display: "grid",
+              placeItems: "center",
+              cursor: "pointer",
+            }}
+          >
+            {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+          </button>
+        </div>
+
+        {/* Idle Call Prompt Pill */}
+        {callState === "idle" && canStartCall && (
+          <div
+            style={{
+              position: "absolute",
+              top: 52,
+              left: 12,
+              zIndex: 4,
+              display: "flex",
+              gap: "0.45rem",
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => startCall(preferredCallMode === "audio" ? "audio" : "video")}
+              style={{
+                background: "rgba(10, 141, 134, 0.92)",
+                border: "1px solid rgba(255,255,255,0.22)",
+                color: "#fff",
+                borderRadius: 9999,
+                padding: "0.3rem 0.8rem",
+                fontSize: "0.75rem",
+                fontWeight: 700,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 5,
+                cursor: "pointer",
+              }}
+            >
+              <PhoneCall size={13} />
+              {preferredCallMode === "audio" ? "Connect Audio Call" : "Connect Live Video"}
+            </button>
+          </div>
+        )}
+
+        {/* Incoming Call Overlay Banner */}
+        {callState === "incoming" && (
+          <div
+            style={{
+              position: "absolute",
+              top: 52,
+              left: "50%",
+              transform: "translateX(-50%)",
+              width: "min(440px, 92%)",
+              background: "linear-gradient(90deg, #065f46 0%, #0a8d86 100%)",
+              borderRadius: 12,
+              padding: "0.55rem 0.9rem",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: "0.65rem",
+              boxShadow: "0 12px 28px rgba(2, 6, 23, 0.45)",
+              zIndex: 6,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: 700, fontSize: "0.82rem" }}>
+              <PhoneCall size={16} />
+              <span>
+                {incomingCall?.callerName || remoteLabel} ({incomingCall?.callMode === "audio" ? "Audio" : "Video"})
+              </span>
+            </div>
+            <div style={{ display: "flex", gap: "0.45rem" }}>
+              <button
+                type="button"
+                onClick={rejectIncomingCall}
+                style={{
+                  background: "#dc2626",
+                  border: "none",
+                  color: "#fff",
+                  borderRadius: 8,
+                  padding: "0.32rem 0.72rem",
+                  fontWeight: 700,
+                  fontSize: "0.76rem",
+                  cursor: "pointer",
+                }}
+              >
+                Decline
+              </button>
+              <button
+                type="button"
+                onClick={acceptIncomingCall}
+                style={{
+                  background: "#ffffff",
+                  border: "none",
+                  color: "#065f46",
+                  borderRadius: 8,
+                  padding: "0.32rem 0.78rem",
+                  fontWeight: 700,
+                  fontSize: "0.76rem",
+                  cursor: "pointer",
+                }}
+              >
+                Answer
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Bottom-Left Connection Notice */}
+        {mediaNotice ? (
+          <div
             style={{
               position: "absolute",
               left: 12,
-              bottom: 12,
-              background: "rgba(15, 23, 34, 0.76)",
-              padding: "0.25rem 0.65rem",
+              bottom: 78,
+              background: "rgba(15, 23, 42, 0.75)",
+              color: "#fde68a",
+              fontSize: "0.72rem",
+              padding: "0.26rem 0.65rem",
               borderRadius: 8,
-              fontSize: "0.78rem",
-              fontWeight: 600,
+              zIndex: 4,
             }}
           >
-            {remoteLabel}
-          </span>
-        </div>
+            {mediaNotice}
+          </div>
+        ) : (
+          <div
+            style={{
+              position: "absolute",
+              left: 12,
+              bottom: 78,
+              background: "rgba(15, 23, 42, 0.62)",
+              backdropFilter: "blur(6px)",
+              color: "#e2e8f0",
+              fontSize: "0.73rem",
+              fontWeight: 600,
+              padding: "0.22rem 0.6rem",
+              borderRadius: 8,
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 5,
+              zIndex: 4,
+            }}
+          >
+            <Signal size={12} color="#22c55e" /> Online
+          </div>
+        )}
 
-        {/* Local Stream Panel */}
-        <div style={{ position: "relative", overflow: "hidden", borderLeft: "2px solid #1f2937", background: "#1e293b" }}>
+        {/* Picture-in-Picture Local Self View (Bottom-Right above dock) */}
+        <div
+          style={{
+            position: "absolute",
+            right: 14,
+            bottom: 76,
+            width: expanded ? 185 : 138,
+            height: expanded ? 124 : 92,
+            borderRadius: 12,
+            overflow: "hidden",
+            border: "2px solid rgba(255,255,255,0.88)",
+            boxShadow: "0 10px 26px rgba(2, 6, 23, 0.42)",
+            background: "#1e293b",
+            zIndex: 5,
+          }}
+        >
           <video
             ref={localVideoRef}
             autoPlay
@@ -313,13 +477,13 @@ export function LiveVideoCallStage({
               width: "100%",
               height: "100%",
               objectFit: "cover",
-              transform: "scaleX(-1)",
+              transform: screenSharing ? "none" : "scaleX(-1)",
               display: hasLocalVideo && !cameraOff ? "block" : "none",
             }}
           />
           {(!hasLocalVideo || cameraOff) && (
             cameraOff && isCallActive ? (
-              <div style={{ height: "100%", display: "grid", placeItems: "center", color: "#94a3b8", fontSize: "0.86rem" }}>
+              <div style={{ height: "100%", display: "grid", placeItems: "center", color: "#94a3b8", fontSize: "0.74rem", fontWeight: 600 }}>
                 Camera Off
               </div>
             ) : (
@@ -330,9 +494,7 @@ export function LiveVideoCallStage({
                   width: "100%",
                   height: "100%",
                   objectFit: "cover",
-                  objectPosition: "top center",
-                  opacity: 1,
-                  filter: "contrast(1.03) saturate(1.04)",
+                  objectPosition: "center 20%",
                 }}
               />
             )
@@ -340,126 +502,97 @@ export function LiveVideoCallStage({
           <span
             style={{
               position: "absolute",
-              left: 10,
-              bottom: 12,
-              background: "rgba(15, 23, 34, 0.76)",
-              padding: "0.2rem 0.55rem",
-              borderRadius: 8,
-              fontSize: "0.76rem",
-              fontWeight: 600,
+              top: 5,
+              right: 5,
+              width: 22,
+              height: 22,
+              borderRadius: "50%",
+              background: muted ? "#dc2626" : "rgba(15, 23, 42, 0.72)",
+              display: "grid",
+              placeItems: "center",
+              color: muted ? "#fff" : "#4ade80",
             }}
           >
-            {muted ? "Muted · " : ""}{localLabel}
+            {muted ? <MicOff size={11} /> : <Signal size={11} />}
+          </span>
+          <span
+            style={{
+              position: "absolute",
+              left: 6,
+              bottom: 5,
+              background: "rgba(15, 23, 42, 0.7)",
+              borderRadius: 6,
+              padding: "0.12rem 0.4rem",
+              fontSize: "0.68rem",
+              fontWeight: 700,
+            }}
+          >
+            {screenSharing ? "Screen" : localLabel}
           </span>
         </div>
 
-        {/* Bottom Floating Call Controls */}
+        {/* Dark Frosted Bottom Call Control Bar */}
         <div
           style={{
             position: "absolute",
-            bottom: 14,
-            left: "50%",
-            transform: "translateX(-50%)",
+            left: 0,
+            right: 0,
+            bottom: 0,
+            background: "linear-gradient(180deg, rgba(15, 23, 42, 0.55) 0%, rgba(15, 23, 42, 0.9) 100%)",
+            backdropFilter: "blur(8px)",
+            padding: "0.48rem 0.85rem",
             display: "flex",
-            gap: "0.65rem",
-            background: "rgba(15, 23, 34, 0.78)",
-            padding: "0.42rem 0.85rem",
-            borderRadius: 9999,
+            alignItems: "center",
+            justifyContent: "center",
+            gap: "clamp(0.55rem, 2.2vw, 1.65rem)",
+            zIndex: 5,
           }}
         >
-          <button
-            type="button"
-            title={muted ? "Unmute Mic" : "Mute Mic"}
-            onClick={toggleMute}
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: "50%",
-              border: "none",
-              background: muted ? "#dc2626" : "#334155",
-              color: "#fff",
-              display: "grid",
-              placeItems: "center",
-              cursor: "pointer",
-            }}
-          >
-            {muted ? <MicOff size={17} /> : <Mic size={17} />}
-          </button>
-          <button
-            type="button"
-            title={cameraOff ? "Turn Camera On" : "Turn Camera Off"}
-            onClick={toggleCamera}
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: "50%",
-              border: "none",
-              background: cameraOff ? "#dc2626" : "#334155",
-              color: "#fff",
-              display: "grid",
-              placeItems: "center",
-              cursor: "pointer",
-            }}
-          >
-            {cameraOff ? <VideoOff size={17} /> : <Video size={17} />}
-          </button>
-          <button
-            type="button"
-            title={speakerMuted ? "Unmute Speaker" : "Mute Speaker"}
-            onClick={toggleSpeaker}
-            style={{
-              width: 38,
-              height: 38,
-              borderRadius: "50%",
-              border: "none",
-              background: speakerMuted ? "#dc2626" : "#334155",
-              color: "#fff",
-              display: "grid",
-              placeItems: "center",
-              cursor: "pointer",
-            }}
-          >
-            {speakerMuted ? <VolumeX size={17} /> : <Volume2 size={17} />}
-          </button>
-          {isCallActive ? (
-            <button
-              type="button"
-              title="End Call"
-              onClick={endCall}
-              style={{
-                width: 38,
-                height: 38,
-                borderRadius: "50%",
-                border: "none",
-                background: "#dc2626",
-                color: "#fff",
-                display: "grid",
-                placeItems: "center",
-                cursor: "pointer",
-              }}
-            >
-              <PhoneOff size={17} />
-            </button>
-          ) : canStartCall ? (
-            <button
-              type="button"
-              title="Start Video Call"
-              onClick={() => startCall("video")}
-              style={{
-                width: 38,
-                height: 38,
-                borderRadius: "50%",
-                border: "none",
-                background: "#0a8d86",
-                color: "#fff",
-                display: "grid",
-                placeItems: "center",
-                cursor: "pointer",
-              }}
-            >
-              <PhoneCall size={17} />
-            </button>
-          ) : null}
+          {renderDockButton({
+            icon: muted ? <MicOff size={16} /> : <Mic size={16} />,
+            label: muted ? "Unmute" : "Mute",
+            activeBg: muted ? "#dc2626" : "rgba(255,255,255,0.22)",
+            onClick: toggleMute,
+          })}
+          {renderDockButton({
+            icon: cameraOff || isAudioCall ? <VideoOff size={16} /> : <Video size={16} />,
+            label:
+              callState === "idle"
+                ? preferredCallMode === "audio"
+                  ? "Start Audio"
+                  : "Start Video"
+                : cameraOff
+                ? "Start Video"
+                : "Stop Video",
+            activeBg: cameraOff ? "#dc2626" : "rgba(255,255,255,0.22)",
+            onClick: toggleCamera,
+          })}
+          {renderDockButton({
+            icon: <MonitorUp size={16} />,
+            label: screenSharing ? "Stop Share" : "Share Screen",
+            activeBg: screenSharing ? "#0a8d86" : "rgba(255,255,255,0.22)",
+            onClick: toggleScreenShare,
+          })}
+          {showChatButton &&
+            renderDockButton({
+              icon: <MessageSquare size={16} />,
+              label: "Chat",
+              activeBg: "rgba(255,255,255,0.22)",
+              onClick: () => onOpenChat?.(),
+            })}
+          {renderDockButton({
+            icon: <PhoneOff size={16} />,
+            label: isCallActive ? "Leave Call" : leaveLabel,
+            danger: true,
+            disabled: !isCallActive && !onEndConsultation,
+            onClick: () => {
+              if (isCallActive) {
+                endCall();
+              } else {
+                onEndConsultation?.();
+              }
+            },
+          })}
         </div>
       </div>
     </div>

@@ -23,10 +23,10 @@ const prescriptionSchema = new mongoose.Schema(
     knownAllergies: { type: String, default: "" },
     chiefComplaints: { type: String, default: "" },
     clinicalFindings: { type: String, default: "" },
-    diagnosis: { type: String, required: true },
+    diagnosis: { type: String, default: "" },
     medicines: [
       {
-        name: { type: String, required: true },
+        name: { type: String, default: "" },
         dosage: { type: String, default: "" },
         frequency: { type: String, default: "Twice Daily" },
         duration: { type: String, default: "1 Month" },
@@ -42,8 +42,8 @@ const prescriptionSchema = new mongoose.Schema(
       default: "Difficulty breathing, persistent high fever, chest pain, or worsening symptoms",
     },
     followUpSchedule: { type: String, default: "Tele-review on VitaBridge after 5 days or earlier if symptoms worsen" },
-    status: { type: String, default: "Issued" },
-    issuedDate: { type: String, required: true },
+    status: { type: String, enum: ["Draft", "Issued"], default: "Issued" },
+    issuedDate: { type: String, default: "" },
   },
   { timestamps: true }
 );

@@ -57,6 +57,8 @@ export function useTeleconsultRoom({
   const [muted, setMuted] = useState(false);
   const [cameraOff, setCameraOff] = useState(false);
   const [speakerMuted, setSpeakerMuted] = useState(false);
+  const speakerMutedRef = useRef(false);
+  const [screenSharing, setScreenSharing] = useState(false);
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
   const [hasLocalVideo, setHasLocalVideo] = useState(false);
   const [mediaNotice, setMediaNotice] = useState("");
@@ -65,22 +67,27 @@ export function useTeleconsultRoom({
 
   callStateRef.current = callState;
   callModeRef.current = callMode;
+  speakerMutedRef.current = speakerMuted;
 
   const bindVideoAndAudioStreams = useCallback(() => {
-    if (localVideoRef.current) {
-      localVideoRef.current.srcObject = localStreamRef.current || null;
+    const nextLocal = localStreamRef.current || null;
+    if (localVideoRef.current && localVideoRef.current.srcObject !== nextLocal) {
+      localVideoRef.current.srcObject = nextLocal;
       localVideoRef.current.play?.().catch(() => {});
     }
-    if (remoteVideoRef.current) {
-      remoteVideoRef.current.srcObject = remoteStreamRef.current || null;
+    const nextRemote = remoteStreamRef.current || null;
+    if (remoteVideoRef.current && remoteVideoRef.current.srcObject !== nextRemote) {
+      remoteVideoRef.current.srcObject = nextRemote;
       remoteVideoRef.current.play?.().catch(() => {});
     }
     if (remoteAudioRef.current) {
-      remoteAudioRef.current.srcObject = remoteStreamRef.current || null;
-      remoteAudioRef.current.muted = speakerMuted;
+      if (remoteAudioRef.current.srcObject !== nextRemote) {
+        remoteAudioRef.current.srcObject = nextRemote;
+      }
+      remoteAudioRef.current.muted = speakerMutedRef.current;
       remoteAudioRef.current.play?.().catch(() => {});
     }
-  }, [speakerMuted]);
+  }, []);
 
   const cleanupPeerConnection = useCallback(() => {
     if (pcRef.current) {
@@ -106,6 +113,7 @@ export function useTeleconsultRoom({
     pendingOfferRef.current = null;
     setHasRemoteVideo(false);
     setHasLocalVideo(false);
+    setScreenSharing(false);
     setCallState("idle");
     setIncomingCall(null);
     setCallSeconds(0);
@@ -482,7 +490,28 @@ export function useTeleconsultRoom({
     });
   }
 
-  function toggleCamera() {
+  async function toggleCamera() {
+    if (callStateRef.current === "idle") {
+      await startCall("video");
+      return;
+    }
+    const existingVideoTracks = localStreamRef.current?.getVideoTracks?.() || [];
+    if (cameraOff && existingVideoTracks.length === 0) {
+      try {
+        const camStream = await navigator.mediaDevices?.getUserMedia({
+          video: { facingMode: "user" },
+        });
+        const camTrack = camStream?.getVideoTracks?.()[0];
+        if (camTrack) {
+          await replaceVideoTrack(camTrack);
+          setMediaNotice("");
+          return;
+        }
+      } catch {
+        setMediaNotice("Camera unavailable or in use by another tab.");
+        return;
+      }
+    }
     setCameraOff((prev) => {
       const next = !prev;
       if (localStreamRef.current) {
@@ -502,6 +531,143 @@ export function useTeleconsultRoom({
       }
       return next;
     });
+  }
+
+  async function replaceVideoTrack(newTrack) {
+    if (!newTrack) return;
+    if (localStreamRef.current) {
+      localStreamRef.current.getVideoTracks().forEach((t) => {
+        if (t.id !== newTrack.id) {
+          t.stop();
+          localStreamRef.current.removeTrack(t);
+        }
+      });
+      if (!localStreamRef.current.getTracks().some((t) => t.id === newTrack.id)) {
+        localStreamRef.current.addTrack(newTrack);
+      }
+    } else {
+      localStreamRef.current = new MediaStream([newTrack]);
+    }
+    if (pcRef.current) {
+      const transceivers = pcRef.current.getTransceivers?.() || [];
+      const videoTransceiver = transceivers.find(
+        (t) =>
+          t.sender?.track?.kind === "video" ||
+          t.receiver?.track?.kind === "video"
+      );
+      if (videoTransceiver?.sender) {
+        const neededRenegotiation =
+          videoTransceiver.direction === "recvonly" ||
+          videoTransceiver.direction === "inactive";
+        if (neededRenegotiation) {
+          videoTransceiver.direction = "sendrecv";
+        }
+        await videoTransceiver.sender.replaceTrack(newTrack).catch(() => {});
+        if (neededRenegotiation && socketRef.current && roomId) {
+          const offer = await pcRef.current.createOffer();
+          await pcRef.current.setLocalDescription(offer);
+          socketRef.current.emit("webrtc-offer", {
+            roomId,
+            offer,
+            callerName: userName,
+            callMode: "video",
+          });
+        }
+      } else {
+        pcRef.current.addTrack(newTrack, localStreamRef.current);
+        if (socketRef.current && roomId) {
+          const offer = await pcRef.current.createOffer();
+          await pcRef.current.setLocalDescription(offer);
+          socketRef.current.emit("webrtc-offer", {
+            roomId,
+            offer,
+            callerName: userName,
+            callMode: "video",
+          });
+        }
+      }
+    }
+    setHasLocalVideo(true);
+    setCameraOff(false);
+    bindVideoAndAudioStreams();
+  }
+
+  async function toggleScreenShare() {
+    if (screenSharing) {
+      try {
+        const camStream = await navigator.mediaDevices?.getUserMedia({ video: { facingMode: "user" } });
+        const camTrack = camStream?.getVideoTracks?.()[0];
+        if (camTrack) {
+          await replaceVideoTrack(camTrack);
+        }
+      } catch {
+        setHasLocalVideo(false);
+        setCameraOff(true);
+      }
+      setScreenSharing(false);
+      setMediaNotice("");
+      return;
+    }
+
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      setMediaNotice("Screen sharing is not supported in this browser.");
+      return;
+    }
+
+    try {
+      const displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+      const screenTrack = displayStream.getVideoTracks()[0];
+      if (!screenTrack) return;
+
+      if (!localStreamRef.current) {
+        try {
+          const audioStream = await navigator.mediaDevices?.getUserMedia({ audio: true });
+          const audioTrack = audioStream?.getAudioTracks?.()[0];
+          localStreamRef.current = audioTrack
+            ? new MediaStream([screenTrack, audioTrack])
+            : new MediaStream([screenTrack]);
+        } catch {
+          localStreamRef.current = new MediaStream([screenTrack]);
+        }
+      } else {
+        localStreamRef.current.getVideoTracks().forEach((t) => {
+          t.stop();
+          localStreamRef.current.removeTrack(t);
+        });
+        localStreamRef.current.addTrack(screenTrack);
+      }
+
+      setHasLocalVideo(true);
+      setCameraOff(false);
+      setScreenSharing(true);
+      setMediaNotice("Screen sharing is active.");
+      bindVideoAndAudioStreams();
+
+      if (callStateRef.current === "idle" && roomId && socketRef.current) {
+        setCallMode("video");
+        setCallState("calling");
+        await sendFreshOffer(roomId, "video");
+      } else if (pcRef.current) {
+        await replaceVideoTrack(screenTrack);
+      }
+
+      screenTrack.onended = () => {
+        setScreenSharing(false);
+        setMediaNotice("");
+        navigator.mediaDevices
+          ?.getUserMedia({ video: { facingMode: "user" } })
+          .then((cam) => {
+            const ct = cam.getVideoTracks()[0];
+            if (ct) replaceVideoTrack(ct);
+          })
+          .catch(() => {
+            setHasLocalVideo(false);
+            setCameraOff(true);
+          });
+      };
+    } catch {
+      setMediaNotice("Screen share cancelled.");
+    }
   }
 
   async function sendMessage(text) {
@@ -576,6 +742,7 @@ export function useTeleconsultRoom({
     muted,
     cameraOff,
     speakerMuted,
+    screenSharing,
     hasLocalVideo,
     hasRemoteVideo,
     mediaNotice,
@@ -592,6 +759,7 @@ export function useTeleconsultRoom({
     toggleMute,
     toggleCamera,
     toggleSpeaker,
+    toggleScreenShare,
     sendMessage,
     notifyTyping,
   };

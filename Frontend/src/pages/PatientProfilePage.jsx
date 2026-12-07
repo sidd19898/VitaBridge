@@ -340,17 +340,18 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
       <div
         style={{
           position: "relative",
-          borderRadius: 18,
-          padding: "1.4rem 1.8rem",
-          marginBottom: "1.25rem",
+          borderRadius: 16,
+          padding: "0.85rem 1.4rem",
+          marginBottom: "0.75rem",
           background: "linear-gradient(95deg, #eff8fc 0%, #d4f1f5 52%, #aee5ec 100%)",
           border: "1px solid #d4eaf3",
           overflow: "hidden",
+          flexShrink: 0,
         }}
       >
         <div style={{ position: "relative", zIndex: 2 }}>
-          <h1 className="vb-page-title" style={{ fontSize: "2rem" }}>My Profile</h1>
-          <p className="vb-page-subtitle" style={{ fontSize: "0.98rem", color: "#2b4670" }}>
+          <h1 className="vb-page-title" style={{ fontSize: "1.6rem" }}>My Profile</h1>
+          <p className="vb-page-subtitle" style={{ fontSize: "0.88rem", color: "#2b4670" }}>
             Manage your personal and medical information
           </p>
         </div>
@@ -400,23 +401,26 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
       )}
 
       {/* Main Two-Column Grid */}
-      <div className="vb-profile-layout">
+      <div className="vb-profile-layout" style={{ flex: 1, minHeight: 0, overflow: "hidden", alignItems: "stretch" }}>
         {/* Left Profile Summary Card */}
         <div
           className="vb-card"
           style={{
-            padding: "1.6rem 1.2rem 1.25rem",
+            padding: "1.1rem 1rem",
             textAlign: "center",
-            borderRadius: 20,
+            borderRadius: 18,
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
           }}
         >
-          <div style={{ position: "relative", width: 140, height: 140, margin: "0 auto 1rem" }}>
+          <div style={{ position: "relative", width: 104, height: 104, margin: "0 auto 0.65rem" }}>
             <img
               src={avatarUrl}
               alt={profile.name}
               style={{
-                width: 140,
-                height: 140,
+                width: 104,
+                height: 104,
                 borderRadius: "50%",
                 objectFit: "cover",
                 objectPosition: "top center",
@@ -515,9 +519,9 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
         </div>
 
         {/* Right Tabs + Details Area */}
-        <div>
+        <div style={{ display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden" }}>
           {/* 4 Pill Tabs */}
-          <div style={{ display: "flex", gap: "0.7rem", flexWrap: "wrap", marginBottom: "1.1rem" }}>
+          <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", marginBottom: "0.75rem", flexShrink: 0 }}>
             {[
               { id: "personal", label: "Personal Info", icon: User },
               { id: "medical", label: "Medical Information", icon: HeartPulse },
@@ -554,10 +558,10 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
 
           {/* Tab 1: Personal Info */}
           {activeTab === "personal" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: "1.1rem" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", flex: 1, minHeight: 0, overflow: "hidden" }}>
               {/* Personal Information Card */}
-              <div className="vb-card" style={{ padding: "1.25rem 1.4rem" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.1rem" }}>
+              <div className="vb-card" style={{ padding: "0.9rem 1.15rem" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.65rem" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: "0.55rem" }}>
                     <User size={20} color="#0b848c" />
                     <h3 style={{ fontSize: "1.12rem" }}>Personal Information</h3>
@@ -693,8 +697,8 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
               {/* Bottom Two-Card Row: Emergency Contact + Quick Actions */}
               <div className="vb-profile-subgrid">
                 {/* Emergency Contact */}
-                <div className="vb-card" style={{ padding: "1.2rem 1.35rem" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
+                <div className="vb-card" style={{ padding: "0.9rem 1.15rem" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.6rem" }}>
                     <div style={{ display: "flex", alignItems: "center", gap: "0.55rem" }}>
                       <BriefcaseMedical size={20} color="#0b848c" />
                       <h3 style={{ fontSize: "1.08rem" }}>Emergency Contact</h3>
@@ -766,13 +770,13 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
                 </div>
 
                 {/* Quick Actions */}
-                <div className="vb-card" style={{ padding: "1.2rem 1.35rem" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", marginBottom: "1rem" }}>
-                    <CalendarCheck size={20} color="#0b848c" />
-                    <h3 style={{ fontSize: "1.08rem" }}>Quick Actions</h3>
+                <div className="vb-card" style={{ padding: "0.9rem 1.15rem" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", marginBottom: "0.6rem" }}>
+                    <CalendarCheck size={19} color="#0b848c" />
+                    <h3 style={{ fontSize: "1.04rem" }}>Quick Actions</h3>
                   </div>
 
-                  <div style={{ display: "flex", flexDirection: "column", gap: "0.7rem" }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
                     <button
                       type="button"
                       onClick={() => setEditingPersonal(true)}

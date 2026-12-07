@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { isOwnEhrEntry } from "../utils/doctorUtils";
+import { PaginationControls } from "./PaginationControls";
 
 /**
  * Unified clinical timeline displaying Known Allergies + Active Meds banner
@@ -18,23 +19,31 @@ import { isOwnEhrEntry } from "../utils/doctorUtils";
 export function UnifiedEhrTimeline({
   record,
   editable = false,
+  allowDelete = true,
+  showAllergyWarning = true,
   currentDoctorName = "",
   maxHeight = 300,
+  cardTheme = "default",
+  pageSize = 0,
+  footerRight = null,
   onAddEntry,
   onEditEntry,
   onDeleteEntry,
   onShowPdf,
 }) {
   const [expandedVisits, setExpandedVisits] = useState({});
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
     if (!record?.patientCode) return;
     const initial = {};
-    (record.medicalHistory || []).slice(0, 2).forEach((h, i) => {
+    const expandCount = pageSize > 0 ? 1 : 2;
+    (record.medicalHistory || []).slice(0, expandCount).forEach((h, i) => {
       initial[h._id || i] = true;
     });
     setExpandedVisits(initial);
-  }, [record?.patientCode, record?.medicalHistory?.length]);
+    setPage(1);
+  }, [record?.patientCode, record?.medicalHistory?.length, pageSize]);
 
   if (!record) return null;
 
@@ -77,11 +86,11 @@ export function UnifiedEhrTimeline({
 
   return (
     <>
-      {/* Amber Allergies & Active Meds Summary Banner */}
+      {/* Allergies & Active Meds Summary Banner */}
       <div
         style={{
-          background: "#fef7e6",
-          border: "1px solid #f7dc9b",
+          background: showAllergyWarning ? "#fef7e6" : "#f4f9fd",
+          border: showAllergyWarning ? "1px solid #f7dc9b" : "1px solid #d5e6f2",
           borderRadius: 10,
           padding: "0.52rem 0.75rem",
           display: "flex",
@@ -98,11 +107,11 @@ export function UnifiedEhrTimeline({
             alignItems: "center",
             gap: "0.45rem",
             fontSize: "0.82rem",
-            color: "#92400e",
+            color: showAllergyWarning ? "#92400e" : "#0C2454",
             flexWrap: "wrap",
           }}
         >
-          <AlertTriangle size={15} color="#d97706" />
+          {showAllergyWarning && <AlertTriangle size={15} color="#d97706" />}
           <span>
             <strong>Known Allergies:</strong> {allergyLabel}
           </span>
@@ -128,9 +137,9 @@ export function UnifiedEhrTimeline({
         </div>
         <span
           style={{
-            background: "#fdecc8",
-            border: "1px solid #f5cf87",
-            color: "#78350f",
+            background: showAllergyWarning ? "#fdecc8" : "#e3f5f6",
+            border: showAllergyWarning ? "1px solid #f5cf87" : "1px solid #bae6e8",
+            color: showAllergyWarning ? "#78350f" : "#0b726b",
             fontSize: "0.75rem",
             fontWeight: 700,
             padding: "0.18rem 0.55rem",
@@ -144,12 +153,16 @@ export function UnifiedEhrTimeline({
 
       {/* Unified Expandable Clinical Timeline */}
       <div
-        className="vb-ehr-scroll"
+        className={pageSize > 0 ? "" : "vb-ehr-scroll"}
         style={{
           display: "flex",
           flexDirection: "column",
-          gap: "0.65rem",
-          maxHeight,
+          gap: cardTheme === "appointments" ? "0.6rem" : "0.55rem",
+          ...(pageSize > 0
+            ? { flex: 1, minHeight: 0, overflow: "hidden" }
+            : maxHeight && maxHeight !== "none"
+            ? { maxHeight }
+            : { flex: 1, paddingRight: 0 }),
         }}
       >
         {histories.length === 0 && allPrescriptions.length === 0 && allAllergies.length === 0 ? (
@@ -170,18 +183,28 @@ export function UnifiedEhrTimeline({
           </div>
         ) : (
           <>
-            {visitCards.map(({ h, key, visitMeds, visitAllergies }) => {
+            {(pageSize > 0
+              ? visitCards.slice((Math.min(page, Math.max(1, Math.ceil(visitCards.length / pageSize))) - 1) * pageSize, Math.min(page, Math.max(1, Math.ceil(visitCards.length / pageSize))) * pageSize)
+              : visitCards
+            ).map(({ h, key, visitMeds, visitAllergies }) => {
               const mine = editable && isOwnEhrEntry(h, currentDoctorName);
               const isExpanded = Boolean(expandedVisits[key]);
+
+              const isApptTheme = cardTheme === "appointments";
 
               return (
                 <div
                   key={key}
                   style={{
-                    borderRadius: 11,
-                    border: mine ? "1.5px solid #0a8d86" : "1px solid #dbe5ee",
+                    borderRadius: isApptTheme ? 16 : 11,
+                    border: mine
+                      ? "1.5px solid #0a8d86"
+                      : isApptTheme
+                      ? "1px solid #e1edf5"
+                      : "1px solid #dbe5ee",
                     overflow: "hidden",
                     background: "#ffffff",
+                    boxShadow: isApptTheme ? "0 3px 12px rgba(12, 36, 84, 0.03)" : "none",
                   }}
                 >
                   {/* Visit Header */}
@@ -192,7 +215,7 @@ export function UnifiedEhrTimeline({
                       alignItems: "center",
                       justifyContent: "space-between",
                       gap: "0.5rem",
-                      padding: "0.55rem 0.8rem",
+                      padding: isApptTheme ? "0.78rem 1.1rem" : "0.55rem 0.8rem",
                       background: mine ? "#dff2ef" : "#ffffff",
                       cursor: "pointer",
                     }}
@@ -236,6 +259,35 @@ export function UnifiedEhrTimeline({
                       style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}
                       onClick={(e) => e.stopPropagation()}
                     >
+                      {onShowPdf && visitMeds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onShowPdf({
+                              ...visitMeds[0],
+                              visitMeds,
+                              visitTitle: h.title,
+                              visitSummary: h.summary,
+                            })
+                          }
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "0.32rem",
+                            border: "1px solid #b8dde2",
+                            background: "#eef9fa",
+                            color: "#0b6e78",
+                            borderRadius: 9999,
+                            padding: "0.24rem 0.68rem",
+                            fontSize: "0.75rem",
+                            fontWeight: 700,
+                            cursor: "pointer",
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          <FileText size={13} /> View PDF
+                        </button>
+                      )}
                       {mine && (
                         <>
                           <button
@@ -252,20 +304,22 @@ export function UnifiedEhrTimeline({
                           >
                             <Pencil size={14} />
                           </button>
-                          <button
-                            type="button"
-                            title="Delete entry"
-                            onClick={() => onDeleteEntry?.("medicalHistory", h)}
-                            style={{
-                              border: "none",
-                              background: "transparent",
-                              cursor: "pointer",
-                              color: "#dc2626",
-                              padding: 3,
-                            }}
-                          >
-                            <Trash2 size={14} />
-                          </button>
+                          {allowDelete && onDeleteEntry && (
+                            <button
+                              type="button"
+                              title="Delete entry"
+                              onClick={() => onDeleteEntry("medicalHistory", h)}
+                              style={{
+                                border: "none",
+                                background: "transparent",
+                                cursor: "pointer",
+                                color: "#dc2626",
+                                padding: 3,
+                              }}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
                         </>
                       )}
                       {(!mine || !editable) && !isExpanded && visitMeds.length > 0 && (
@@ -353,24 +407,6 @@ export function UnifiedEhrTimeline({
                                 <span>
                                   {m.medicine} ({m.frequency})
                                 </span>
-                                {onShowPdf && (
-                                  <button
-                                    type="button"
-                                    title="Show PDF"
-                                    onClick={() => onShowPdf(m)}
-                                    style={{
-                                      border: "none",
-                                      background: "transparent",
-                                      color: "#0a8d86",
-                                      cursor: "pointer",
-                                      display: "inline-flex",
-                                      alignItems: "center",
-                                      padding: 0,
-                                    }}
-                                  >
-                                    <FileText size={12} />
-                                  </button>
-                                )}
                                 {ownMed && (
                                   <>
                                     <button
@@ -388,21 +424,23 @@ export function UnifiedEhrTimeline({
                                     >
                                       <Pencil size={11} />
                                     </button>
-                                    <button
-                                      type="button"
-                                      title="Delete medication"
-                                      onClick={() => onDeleteEntry?.("prescriptions", m)}
-                                      style={{
-                                        border: "none",
-                                        background: "transparent",
-                                        color: "#dc2626",
-                                        cursor: "pointer",
-                                        padding: 0,
-                                        display: "inline-flex",
-                                      }}
-                                    >
-                                      <X size={12} />
-                                    </button>
+                                    {allowDelete && onDeleteEntry && (
+                                      <button
+                                        type="button"
+                                        title="Delete medication"
+                                        onClick={() => onDeleteEntry("prescriptions", m)}
+                                        style={{
+                                          border: "none",
+                                          background: "transparent",
+                                          color: "#dc2626",
+                                          cursor: "pointer",
+                                          padding: 0,
+                                          display: "inline-flex",
+                                        }}
+                                      >
+                                        <X size={12} />
+                                      </button>
+                                    )}
                                   </>
                                 )}
                               </span>
@@ -456,14 +494,16 @@ export function UnifiedEhrTimeline({
                                     >
                                       <Pencil size={11} />
                                     </button>
-                                    <button
-                                      type="button"
-                                      title="Delete allergy"
-                                      onClick={() => onDeleteEntry?.("allergies", a)}
-                                      style={{ border: "none", background: "transparent", color: "#dc2626", cursor: "pointer", padding: 0, display: "inline-flex" }}
-                                    >
-                                      <X size={12} />
-                                    </button>
+                                    {allowDelete && onDeleteEntry && (
+                                      <button
+                                        type="button"
+                                        title="Delete allergy"
+                                        onClick={() => onDeleteEntry("allergies", a)}
+                                        style={{ border: "none", background: "transparent", color: "#dc2626", cursor: "pointer", padding: 0, display: "inline-flex" }}
+                                      >
+                                        <X size={12} />
+                                      </button>
+                                    )}
                                   </>
                                 )}
                               </span>
@@ -513,11 +553,22 @@ export function UnifiedEhrTimeline({
                         {onShowPdf && (
                           <button
                             type="button"
-                            title="Show PDF"
                             onClick={() => onShowPdf(m)}
-                            style={{ border: "none", background: "transparent", color: "#0a8d86", cursor: "pointer", padding: 0, display: "inline-flex" }}
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: 4,
+                              border: "1px solid #b8dde2",
+                              background: "#eef9fa",
+                              color: "#0b6e78",
+                              borderRadius: 9999,
+                              padding: "0.14rem 0.5rem",
+                              fontSize: "0.71rem",
+                              fontWeight: 700,
+                              cursor: "pointer",
+                            }}
                           >
-                            <FileText size={12} />
+                            <FileText size={11} /> View PDF
                           </button>
                         )}
                         {ownMed && (
@@ -530,14 +581,16 @@ export function UnifiedEhrTimeline({
                             >
                               <Pencil size={11} />
                             </button>
-                            <button
-                              type="button"
-                              title="Delete medication"
-                              onClick={() => onDeleteEntry?.("prescriptions", m)}
-                              style={{ border: "none", background: "transparent", color: "#dc2626", cursor: "pointer", padding: 0, display: "inline-flex" }}
-                            >
-                              <X size={12} />
-                            </button>
+                            {allowDelete && onDeleteEntry && (
+                              <button
+                                type="button"
+                                title="Delete medication"
+                                onClick={() => onDeleteEntry("prescriptions", m)}
+                                style={{ border: "none", background: "transparent", color: "#dc2626", cursor: "pointer", padding: 0, display: "inline-flex" }}
+                              >
+                                <X size={12} />
+                              </button>
+                            )}
                           </>
                         )}
                       </span>
@@ -549,6 +602,18 @@ export function UnifiedEhrTimeline({
           </>
         )}
       </div>
+
+      {pageSize > 0 && (
+        <PaginationControls
+          page={page}
+          totalPages={Math.max(1, Math.ceil(visitCards.length / pageSize))}
+          totalItems={visitCards.length}
+          pageSize={pageSize}
+          itemLabel="clinical visits"
+          onPageChange={setPage}
+          rightExtra={footerRight}
+        />
+      )}
     </>
   );
 }

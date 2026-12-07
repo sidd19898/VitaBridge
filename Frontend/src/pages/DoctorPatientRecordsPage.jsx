@@ -10,9 +10,9 @@ import {
 import { PortalLayout } from "../components/PortalLayout";
 import { AppointmentRequestsCard } from "../components/AppointmentRequestsCard";
 import { EhrEntryModal } from "../components/EhrEntryModal";
-import { DoubleConfirmModal } from "../components/DoubleConfirmModal";
 import { PrescriptionPdfModal } from "../components/PrescriptionPdfModal";
 import { UnifiedEhrTimeline } from "../components/UnifiedEhrTimeline";
+import { PaginationControls } from "../components/PaginationControls";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { getActiveDoctorName } from "../utils/doctorUtils";
@@ -23,10 +23,10 @@ export function DoctorPatientRecordsPage() {
   const { user } = useAuth();
   const currentDoctorName = getActiveDoctorName(user);
   const [patients, setPatients] = useState([]);
+  const [patientsPage, setPatientsPage] = useState(1);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState(null);
   const [modalState, setModalState] = useState(null);
-  const [deleteTarget, setDeleteTarget] = useState(null);
   const [pdfRx, setPdfRx] = useState(null);
   const [fullPrescriptions, setFullPrescriptions] = useState([]);
   const [doctors, setDoctors] = useState([]);
@@ -117,27 +117,6 @@ export function DoctorPatientRecordsPage() {
     }
   }
 
-  async function handleConfirmDelete() {
-    if (!selected?.patientCode || !deleteTarget) return;
-    setBusy(true);
-    try {
-      const res = await api.deleteDoctorEhrEntry(
-        selected.patientCode,
-        deleteTarget.section,
-        deleteTarget.entry._id,
-        currentDoctorName
-      );
-      applyUpdatedRecord(res.data);
-      setDeleteTarget(null);
-      showToast("Your EHR entry was deleted.");
-    } catch (err) {
-      setErrorMsg(err.message || "Delete failed.");
-      setDeleteTarget(null);
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <PortalLayout mode="doctor">
       <div className="vb-page-header">
@@ -170,10 +149,19 @@ export function DoctorPatientRecordsPage() {
       )}
 
       <div className="vb-split-records">
-        {/* Left: Patient Records List */}
-        <div className="vb-card" style={{ padding: "1.15rem" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", marginBottom: "1rem" }}>
-            <h3 style={{ fontSize: "1.05rem" }}>Patient Records List</h3>
+        {/* Left: Patient Records List (Paginated) */}
+        {(() => {
+          const PAT_PAGE_SIZE = 5;
+          const totalPatPages = Math.max(1, Math.ceil(patients.length / PAT_PAGE_SIZE));
+          const safePatPage = Math.min(patientsPage, totalPatPages);
+          const pagedPatients = patients.slice(
+            (safePatPage - 1) * PAT_PAGE_SIZE,
+            safePatPage * PAT_PAGE_SIZE
+          );
+          return (
+        <div className="vb-card" style={{ padding: "1rem 1.1rem", display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", marginBottom: "0.75rem", flexShrink: 0 }}>
+            <h3 style={{ fontSize: "1.02rem" }}>Patient Records List</h3>
             <div
               style={{
                 display: "flex",
@@ -181,7 +169,7 @@ export function DoctorPatientRecordsPage() {
                 gap: "0.45rem",
                 border: "1px solid #d5e3ef",
                 borderRadius: 10,
-                padding: "0.42rem 0.7rem",
+                padding: "0.38rem 0.65rem",
                 width: 175,
               }}
             >
@@ -190,24 +178,27 @@ export function DoctorPatientRecordsPage() {
                 type="text"
                 placeholder="Search patient..."
                 value={search}
-                onChange={(e) => handleSearchChange(e.target.value)}
+                onChange={(e) => {
+                  setPatientsPage(1);
+                  handleSearchChange(e.target.value);
+                }}
                 style={{ border: "none", outline: "none", width: "100%", fontSize: "0.84rem" }}
               />
             </div>
           </div>
 
-          <div style={{ overflowX: "auto" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.88rem" }}>
+          <div style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+            <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.86rem" }}>
               <thead>
                 <tr style={{ borderBottom: "1px solid #e4eff7", textAlign: "left", color: "#0C2454" }}>
-                  <th style={{ padding: "0.6rem 0.5rem" }}>Patient Name</th>
-                  <th style={{ padding: "0.6rem 0.4rem" }}>Patient ID</th>
-                  <th style={{ padding: "0.6rem 0.4rem" }}>Last Visit</th>
-                  <th style={{ padding: "0.6rem 0.4rem" }}>Action</th>
+                  <th style={{ padding: "0.55rem 0.5rem" }}>Patient Name</th>
+                  <th style={{ padding: "0.55rem 0.4rem" }}>Patient ID</th>
+                  <th style={{ padding: "0.55rem 0.4rem" }}>Last Visit</th>
+                  <th style={{ padding: "0.55rem 0.4rem" }}>Action</th>
                 </tr>
               </thead>
               <tbody>
-                {patients.map((p) => {
+                {pagedPatients.map((p) => {
                   const isActive = selected?._id === p._id;
                   return (
                     <tr
@@ -219,18 +210,18 @@ export function DoctorPatientRecordsPage() {
                         cursor: "pointer",
                       }}
                     >
-                      <td style={{ padding: "0.75rem 0.5rem", fontWeight: isActive ? 700 : 500, color: "#0C2454" }}>
+                      <td style={{ padding: "0.62rem 0.5rem", fontWeight: isActive ? 700 : 500, color: "#0C2454" }}>
                         {p.name}
                       </td>
-                      <td style={{ padding: "0.75rem 0.4rem", color: "#3d5575" }}>{p.patientCode}</td>
-                      <td style={{ padding: "0.75rem 0.4rem", color: "#3d5575" }}>{p.lastVisit}</td>
-                      <td style={{ padding: "0.75rem 0.4rem" }}>
+                      <td style={{ padding: "0.62rem 0.4rem", color: "#3d5575" }}>{p.patientCode}</td>
+                      <td style={{ padding: "0.62rem 0.4rem", color: "#3d5575" }}>{p.lastVisit}</td>
+                      <td style={{ padding: "0.62rem 0.4rem" }}>
                         <button
                           type="button"
                           className="vb-btn-outline-rect"
                           style={{
-                            padding: "0.3rem 0.75rem",
-                            fontSize: "0.8rem",
+                            padding: "0.28rem 0.7rem",
+                            fontSize: "0.78rem",
                             background: isActive ? "#c7ecf0" : "#f4f8fc",
                           }}
                           onClick={(e) => {
@@ -247,19 +238,29 @@ export function DoctorPatientRecordsPage() {
               </tbody>
             </table>
           </div>
+          <PaginationControls
+            page={safePatPage}
+            totalPages={totalPatPages}
+            totalItems={patients.length}
+            pageSize={PAT_PAGE_SIZE}
+            itemLabel="patients"
+            onPageChange={setPatientsPage}
+          />
         </div>
+          );
+        })()}
 
         {/* Right: Selected Patient EHR */}
         {selected && (
-          <div className="vb-card" style={{ padding: "1.25rem", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-            <div>
+          <div className="vb-card" style={{ padding: "1rem 1.15rem", display: "flex", flexDirection: "column", justifyContent: "space-between", minHeight: 0, overflow: "hidden" }}>
+            <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
               {/* Patient Header */}
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", marginBottom: "1rem", flexWrap: "wrap" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.85rem", marginBottom: "0.7rem", flexWrap: "wrap", flexShrink: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
                   <div
                     style={{
-                      width: 60,
-                      height: 60,
+                      width: 50,
+                      height: 50,
                       borderRadius: "50%",
                       background: "#dcf4f6",
                       display: "grid",
@@ -267,11 +268,11 @@ export function DoctorPatientRecordsPage() {
                       border: "1px solid #bce8ec",
                     }}
                   >
-                    <User size={28} color="#0b848c" />
+                    <User size={24} color="#0b848c" />
                   </div>
                   <div>
-                    <h2 style={{ fontSize: "1.45rem", fontWeight: 800 }}>{selected.name}</h2>
-                    <div style={{ fontSize: "0.9rem", color: "#3d5575" }}>
+                    <h2 style={{ fontSize: "1.3rem", fontWeight: 800 }}>{selected.name}</h2>
+                    <div style={{ fontSize: "0.85rem", color: "#3d5575" }}>
                       Patient ID: <strong>{selected.patientCode}</strong> &nbsp;|&nbsp; Age: {selected.age} &nbsp;|&nbsp; {selected.gender}
                     </div>
                   </div>
@@ -286,32 +287,16 @@ export function DoctorPatientRecordsPage() {
                 </button>
               </div>
 
-              <div style={{ marginBottom: "1rem" }}>
+              <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", marginBottom: "0.65rem" }}>
                 <UnifiedEhrTimeline
                   record={selected}
                   editable
+                  allowDelete={false}
+                  showAllergyWarning={false}
                   currentDoctorName={currentDoctorName}
-                  maxHeight={400}
+                  pageSize={2}
                   onAddEntry={(section) => setModalState({ mode: "create", section })}
                   onEditEntry={(section, entry) => setModalState({ mode: "edit", section, entry })}
-                  onDeleteEntry={(section, entry) => {
-                    const label =
-                      section === "medicalHistory"
-                        ? entry.title
-                        : section === "prescriptions"
-                        ? entry.medicine
-                        : entry.name;
-                    setDeleteTarget({
-                      section,
-                      entry,
-                      tone: "danger",
-                      title: "Delete Your EHR Entry?",
-                      message: `Delete "${label}" from ${selected.name}'s EHR?`,
-                      finalMessage: "Final confirmation: This permanently deletes your EHR entry.",
-                      stepOneLabel: "Delete",
-                      finalLabel: "Yes, Delete Entry",
-                    });
-                  }}
                   onShowPdf={(ehrRx) =>
                     setPdfRx(
                       buildPdfPayloadFromEhr({
@@ -372,12 +357,6 @@ export function DoctorPatientRecordsPage() {
         busy={busy}
         onClose={() => setModalState(null)}
         onSave={handleSaveEhrModal}
-      />
-      <DoubleConfirmModal
-        action={deleteTarget}
-        busy={busy}
-        onCancel={() => setDeleteTarget(null)}
-        onConfirm={handleConfirmDelete}
       />
       <PrescriptionPdfModal prescription={pdfRx} onClose={() => setPdfRx(null)} />
     </PortalLayout>

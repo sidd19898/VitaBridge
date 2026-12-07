@@ -26,7 +26,7 @@ import { useAuth } from "../context/AuthContext";
 import { getActiveDoctorName, isOwnEhrEntry } from "../utils/doctorUtils";
 import { getConsultationDraft, updateConsultationDraft } from "../utils/consultationDraft";
 
-const PAGE_SIZE = 7;
+const PAGE_SIZE = 4;
 
 function parseSortTimestamp(dateLabel = "") {
   const cleaned = String(dateLabel).replace(/^Today,\s*/i, "").trim();
@@ -446,56 +446,56 @@ export function DoctorConsultationsPage() {
 
       {/* 4 Top KPI Summary Cards */}
       <div className="vb-kpi-4col">
-        <div className="vb-card" style={{ padding: "1rem 1.15rem" }}>
-          <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "#334d70", marginBottom: "0.4rem" }}>
+        <div className="vb-card" style={{ padding: "0.72rem 1rem" }}>
+          <div style={{ fontSize: "0.78rem", fontWeight: 600, color: "#334d70", marginBottom: "0.2rem" }}>
             Total Consultations Completed
           </div>
-          <div style={{ fontSize: "1.95rem", fontWeight: 800, color: "#15803d", lineHeight: 1.15 }}>
+          <div style={{ fontSize: "1.55rem", fontWeight: 800, color: "#15803d", lineHeight: 1.1 }}>
             {completedRows.length}
           </div>
         </div>
 
-        <div className="vb-card" style={{ padding: "1rem 1.15rem" }}>
-          <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "#334d70", marginBottom: "0.4rem" }}>
+        <div className="vb-card" style={{ padding: "0.72rem 1rem" }}>
+          <div style={{ fontSize: "0.78rem", fontWeight: 600, color: "#334d70", marginBottom: "0.2rem" }}>
             Upcoming Consultations
           </div>
-          <div style={{ fontSize: "1.65rem", fontWeight: 800, color: "#0f5298", lineHeight: 1.2 }}>
+          <div style={{ fontSize: "1.4rem", fontWeight: 800, color: "#0f5298", lineHeight: 1.15 }}>
             {upcomingRows.length + pendingRows.length} Upcoming
           </div>
           {pendingRows.length > 0 && (
-            <div style={{ fontSize: "0.75rem", fontWeight: 700, color: "#b45309", marginTop: 3 }}>
+            <div style={{ fontSize: "0.72rem", fontWeight: 700, color: "#b45309", marginTop: 2 }}>
               {pendingRows.length} awaiting approval
             </div>
           )}
         </div>
 
-        <div className="vb-card" style={{ padding: "1rem 1.15rem" }}>
-          <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "#334d70", marginBottom: "0.35rem" }}>
+        <div className="vb-card" style={{ padding: "0.72rem 1rem" }}>
+          <div style={{ fontSize: "0.78rem", fontWeight: 600, color: "#334d70", marginBottom: "0.2rem" }}>
             Next Scheduled Session
           </div>
           {nextSession ? (
             <>
-              <div style={{ fontSize: "0.96rem", fontWeight: 800, color: "#0C2454", lineHeight: 1.35 }}>
+              <div style={{ fontSize: "0.9rem", fontWeight: 800, color: "#0C2454", lineHeight: 1.3 }}>
                 {nextSession.dateTimeLabel}
               </div>
-              <div style={{ fontSize: "0.86rem", fontWeight: 600, color: "#1e3a6e" }}>
+              <div style={{ fontSize: "0.8rem", fontWeight: 600, color: "#1e3a6e" }}>
                 (Patient: {nextSession.patientName})
               </div>
             </>
           ) : (
-            <div style={{ fontSize: "0.9rem", color: "#64748b", fontWeight: 600 }}>
+            <div style={{ fontSize: "0.85rem", color: "#64748b", fontWeight: 600 }}>
               No upcoming sessions scheduled
             </div>
           )}
         </div>
 
-        <div className="vb-card" style={{ padding: "0.95rem 1.15rem" }}>
-          <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "#334d70", marginBottom: "0.45rem" }}>
+        <div className="vb-card" style={{ padding: "0.7rem 1rem" }}>
+          <div style={{ fontSize: "0.78rem", fontWeight: 600, color: "#334d70", marginBottom: "0.25rem" }}>
             Consultation Type Split
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.7rem" }}>
             <TypeDonut videoPct={videoPct} chatPct={chatPct} />
-            <div style={{ fontSize: "0.84rem", color: "#0C2454", lineHeight: 1.55, fontWeight: 600 }}>
+            <div style={{ fontSize: "0.8rem", color: "#0C2454", lineHeight: 1.45, fontWeight: 600 }}>
               <div>Video Call: {videoPct}%</div>
               <div>Chat: {chatPct}%</div>
             </div>
@@ -600,8 +600,8 @@ export function DoctorConsultationsPage() {
       )}
 
       {/* Main Consultations Table Card */}
-      <div className="vb-card" style={{ padding: "1.2rem 1.35rem" }}>
-        <h2 style={{ fontSize: "1.28rem", fontWeight: 800, color: "#0C2454", marginBottom: "0.75rem" }}>
+      <div className="vb-card" style={{ flex: 1, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column", padding: "0.95rem 1.15rem" }}>
+        <h2 style={{ fontSize: "1.12rem", fontWeight: 800, color: "#0C2454", marginBottom: "0.45rem", flexShrink: 0 }}>
           Consultations
         </h2>
 
@@ -709,7 +709,7 @@ export function DoctorConsultationsPage() {
         </div>
 
         {/* Table */}
-        <div style={{ overflowX: "auto" }}>
+        <div style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.87rem" }}>
             <thead>
               <tr style={{ textAlign: "left", color: "#0C2454", borderBottom: "1px solid #e4eff7" }}>
@@ -905,14 +905,16 @@ export function DoctorConsultationsPage() {
         {/* Pagination Footer */}
         <div
           style={{
+            marginTop: "auto",
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
             gap: "0.75rem",
-            paddingTop: "0.95rem",
+            paddingTop: "0.6rem",
             flexWrap: "wrap",
-            fontSize: "0.84rem",
+            fontSize: "0.82rem",
             color: "#334d70",
+            flexShrink: 0,
           }}
         >
           <div>
@@ -1033,7 +1035,7 @@ export function DoctorConsultationsPage() {
               record={ehrModalRecord}
               editable
               currentDoctorName={currentDoctorName}
-              maxHeight={320}
+              pageSize={2}
               onAddEntry={(section) => setModalState({ mode: "create", section })}
               onEditEntry={(section, entry) => setModalState({ mode: "edit", section, entry })}
               onDeleteEntry={(section, entry) => {

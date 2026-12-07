@@ -1,9 +1,8 @@
-import { useEffect, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   Search,
   MapPin,
-  ShieldCheck,
   Star,
   Calendar,
   CheckCircle2,
@@ -15,13 +14,11 @@ import {
   Phone,
   ArrowLeft,
   Lock,
-  MessageSquare,
 } from "lucide-react";
 import { PortalLayout } from "../components/PortalLayout";
 import { DoctorAvatar } from "../components/DoctorAvatar";
-import { PatientAppointmentsQueueCard } from "../components/PatientAppointmentsQueueCard";
 import { ClinicMapTracker } from "../components/ClinicMapTracker";
-import { DoctorReviewsModal } from "../components/DoctorReviewsModal";
+import { PaginationControls } from "../components/PaginationControls";
 import {
   BookingCalendar,
   formatAppointmentDateLabel,
@@ -29,6 +26,12 @@ import {
 } from "../components/BookingCalendar";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
+
+const BOOKING_TIME_SLOTS = [
+  "11:00 AM – 11:30 AM",
+  "4:00 PM – 4:30 PM",
+  "6:30 PM – 7:00 PM",
+];
 
 function getDoctorModeFees(doc = {}) {
   const video = Number(doc?.fees?.video || doc?.fee || 500) || 500;
@@ -48,16 +51,33 @@ function getSelectedModeFee(doc, mode = "Video Consultation") {
   return fees.video;
 }
 
+function parseReviewsCount(doc = {}) {
+  const dbCount = Number(doc.reviewCount || 0) || 0;
+  const label = String(doc.reviewsLabel || "").trim().toLowerCase();
+  let labelCount = 0;
+  const match = label.match(/([\d.]+)\s*(k)?/);
+  if (match) {
+    const num = Number(match[1]);
+    if (Number.isFinite(num)) {
+      labelCount = match[2] === "k" ? Math.round(num * 1000) : Math.round(num);
+    }
+  }
+  return Math.max(dbCount, labelCount);
+}
+
 export function FindDoctorsPage() {
   const { user } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const [doctors, setDoctors] = useState([]);
   const [nearbyBanner, setNearbyBanner] = useState("");
-  const [reviewDoc, setReviewDoc] = useState(null);
   const [search, setSearch] = useState("");
   const [specialty, setSpecialty] = useState("All Specialties");
   const [maxFee, setMaxFee] = useState("");
   const [availability, setAvailability] = useState("Availability");
+  const [ratingFilter, setRatingFilter] = useState("");
+  const [reviewsFilter, setReviewsFilter] = useState("");
+  const [docPage, setDocPage] = useState(1);
   const [selectedDoctor, setSelectedDoctor] = useState(null);
   const [bookingDoc, setBookingDoc] = useState(null);
   const [bookingStep, setBookingStep] = useState("details"); // "details" | "payment"
@@ -142,17 +162,27 @@ export function FindDoctorsPage() {
     api
       .getAppointmentQueueSummary({
         doctorName: bookingDoc.name,
+        dateIso: bookingDateIso,
         dateLabel: bookingDate,
         timeSlot: bookingSlot,
       })
-      .then((res) => setQueueSummary(res.data || null))
+      .then((res) => {
+        const data = res.data || null;
+        setQueueSummary(data);
+        const booked = data?.bookedSlots || [];
+        if (!bookingSlot || booked.includes(bookingSlot)) {
+          const firstAvailable = BOOKING_TIME_SLOTS.find((s) => !booked.includes(s));
+          setBookingSlot(firstAvailable || "");
+        }
+      })
       .catch(() => setQueueSummary(null));
-  }, [bookingDoc, bookingDate, bookingSlot]);
+  }, [bookingDoc, bookingDateIso, bookingDate, bookingSlot]);
 
   function openBookingModal(doc) {
     setBookingDoc(doc);
     setBookingStep("details");
     setBookingDateIso(toLocalIsoDate(new Date()));
+    setBookingSlot(BOOKING_TIME_SLOTS[0]);
     setBookingError("");
     setShowModalMap(true);
   }
@@ -164,6 +194,11 @@ export function FindDoctorsPage() {
       const todayIso = toLocalIsoDate(new Date());
       if (bookingDateIso < todayIso) {
         setBookingError("Past dates cannot be selected. Please pick today or a future date.");
+        return;
+      }
+      const booked = queueSummary?.bookedSlots || [];
+      if (!bookingSlot || booked.includes(bookingSlot)) {
+        setBookingError("No available time slot selected. Please pick an open slot or choose another date.");
         return;
       }
       setBookingError("");
@@ -216,7 +251,62 @@ export function FindDoctorsPage() {
     }
   }
 
-  const activePinDoc = selectedDoctor || doctors[0];
+  const visibleDoctors = useMemo(() => {
+    let list = [...doctors];
+
+    if (ratingFilter && ratingFilter !== "highest") {
+      const minRating = Number(ratingFilter);
+      if (Number.isFinite(minRating)) {
+        list = list.filter((d) => Number(d.rating || 0) >= minRating);
+      }
+    }
+
+    if (reviewsFilter === "hasReviews") {
+      list = list.filter((d) => parseReviewsCount(d) > 0);
+    } else if (reviewsFilter && reviewsFilter !== "most") {
+      const minReviews = Number(reviewsFilter);
+      if (Number.isFinite(minReviews)) {
+        list = list.filter((d) => parseReviewsCount(d) >= minReviews);
+      }
+    }
+
+    if (ratingFilter === "highest" && reviewsFilter === "most") {
+      list.sort(
+        (a, b) =>
+          Number(b.rating || 0) - Number(a.rating || 0) ||
+          parseReviewsCount(b) - parseReviewsCount(a)
+      );
+    } else if (ratingFilter === "highest") {
+      list.sort(
+        (a, b) =>
+          Number(b.rating || 0) - Number(a.rating || 0) ||
+          parseReviewsCount(b) - parseReviewsCount(a)
+      );
+    } else if (reviewsFilter === "most") {
+      list.sort(
+        (a, b) =>
+          parseReviewsCount(b) - parseReviewsCount(a) ||
+          Number(b.rating || 0) - Number(a.rating || 0)
+      );
+    }
+
+    return list;
+  }, [doctors, ratingFilter, reviewsFilter]);
+
+  const DOCTORS_PER_PAGE = 3;
+  const totalDocPages = Math.max(1, Math.ceil(visibleDoctors.length / DOCTORS_PER_PAGE));
+  const safeDocPage = Math.min(docPage, totalDocPages);
+  const pagedDoctors = visibleDoctors.slice(
+    (safeDocPage - 1) * DOCTORS_PER_PAGE,
+    safeDocPage * DOCTORS_PER_PAGE
+  );
+
+  useEffect(() => {
+    setDocPage(1);
+  }, [search, specialty, maxFee, availability, ratingFilter, reviewsFilter, doctors.length]);
+
+  const activePinDoc =
+    visibleDoctors.find((d) => d._id === selectedDoctor?._id) || pagedDoctors[0] || visibleDoctors[0];
 
   return (
     <PortalLayout mode="patient">
@@ -226,13 +316,6 @@ export function FindDoctorsPage() {
           <p className="vb-page-subtitle">
             Search, filter and book appointments with the best doctors near you.
           </p>
-        </div>
-        <div className="vb-security-pill">
-          <ShieldCheck size={17} color="#0b848c" />
-          <div>
-            <strong>Secure &amp; Encrypted</strong>
-            <div style={{ fontSize: "0.75rem" }}>Your data is always protected.</div>
-          </div>
         </div>
       </div>
 
@@ -357,6 +440,49 @@ export function FindDoctorsPage() {
           <option>Today</option>
           <option>Tomorrow</option>
         </select>
+
+        <select
+          value={ratingFilter}
+          onChange={(e) => setRatingFilter(e.target.value)}
+          aria-label="Filter by ratings"
+          style={{
+            background: ratingFilter ? "#e1f4f6" : "#ffffff",
+            border: ratingFilter ? "1px solid #9ad7dd" : "1px solid #d5e3ef",
+            borderRadius: 9999,
+            padding: "0.42rem 0.9rem",
+            fontWeight: ratingFilter ? 600 : 400,
+            fontSize: "0.84rem",
+            color: "#0C2454",
+          }}
+        >
+          <option value="">Ratings</option>
+          <option value="highest">Highest Rated</option>
+          <option value="4.8">★ 4.8 &amp; above</option>
+          <option value="4.7">★ 4.7 &amp; above</option>
+          <option value="4.5">★ 4.5 &amp; above</option>
+        </select>
+
+        <select
+          value={reviewsFilter}
+          onChange={(e) => setReviewsFilter(e.target.value)}
+          aria-label="Filter by reviews"
+          style={{
+            background: reviewsFilter ? "#e1f4f6" : "#ffffff",
+            border: reviewsFilter ? "1px solid #9ad7dd" : "1px solid #d5e3ef",
+            borderRadius: 9999,
+            padding: "0.42rem 0.9rem",
+            fontWeight: reviewsFilter ? 600 : 400,
+            fontSize: "0.84rem",
+            color: "#0C2454",
+          }}
+        >
+          <option value="">Reviews</option>
+          <option value="most">Most Reviewed</option>
+          <option value="1000">1,000+ Reviews</option>
+          <option value="800">800+ Reviews</option>
+          <option value="500">500+ Reviews</option>
+          <option value="hasReviews">With Patient Reviews</option>
+        </select>
       </div>
 
       {bookingSuccess && (
@@ -378,19 +504,12 @@ export function FindDoctorsPage() {
         </div>
       )}
 
-      <PatientAppointmentsQueueCard
-        patientCode={user?.patientCode || "P00128"}
-        patientName={user?.name || ""}
-        refreshKey={apptRefreshKey}
-        onCancelled={() => setApptRefreshKey((k) => k + 1)}
-      />
-
       {/* Map + Doctors Split View */}
       <div className="vb-split-find-docs">
         {/* Left Interactive OpenStreetMap + Distance Tracker Panel */}
-        <div className="vb-card" style={{ padding: "0.9rem" }}>
+        <div className="vb-card" style={{ padding: "0.75rem", display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden" }}>
           <ClinicMapTracker
-            doctors={doctors}
+            doctors={visibleDoctors}
             selectedDoctor={activePinDoc}
             onSelectDoctor={(doc) => setSelectedDoctor(doc)}
             onNearbyDoctorsFound={(nearbyList, origin) => {
@@ -401,25 +520,26 @@ export function FindDoctorsPage() {
             }}
             patientAddressDefault={patientSavedAddress}
             showDirections
-            height={365}
+            height={265}
           />
         </div>
 
-        {/* Right Doctor List */}
-        <div style={{ display: "flex", flexDirection: "column", gap: "0.95rem" }}>
+        {/* Right Doctor List (Paginated for fixed 100vh) */}
+        <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem", minHeight: 0, overflow: "hidden" }}>
           {nearbyBanner && (
             <div
               style={{
                 background: "#eef8fc",
                 border: "1px solid #bfe4ea",
                 color: "#075b67",
-                padding: "0.55rem 0.9rem",
+                padding: "0.45rem 0.85rem",
                 borderRadius: 10,
-                fontSize: "0.82rem",
+                fontSize: "0.8rem",
                 fontWeight: 700,
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
+                flexShrink: 0,
               }}
             >
               <span>{nearbyBanner}</span>
@@ -432,12 +552,13 @@ export function FindDoctorsPage() {
               </button>
             </div>
           )}
-          {doctors.length === 0 ? (
+          <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: "0.62rem", overflow: "hidden" }}>
+          {visibleDoctors.length === 0 ? (
             <div className="vb-card" style={{ padding: "2rem", textAlign: "center", color: "#526a88" }}>
               No doctors match your current filters.
             </div>
           ) : (
-            doctors.map((doc) => {
+            pagedDoctors.map((doc) => {
               const isSelected = activePinDoc?._id === doc._id;
               const docAppts = patientAppointments.filter(
                 (a) => (a.doctorName || "").toLowerCase() === (doc.name || "").toLowerCase()
@@ -448,21 +569,27 @@ export function FindDoctorsPage() {
                 <div
                   key={doc._id}
                   className="vb-card"
-                  onClick={() => setSelectedDoctor(doc)}
+                  onClick={() => {
+                    setSelectedDoctor(doc);
+                    navigate(`/patient/doctors/${doc._id}`, { state: { doctor: doc } });
+                  }}
+                  title={`View ${doc.name} details`}
                   style={{
-                    padding: "1.1rem 1.25rem",
+                    padding: "0.78rem 1.05rem",
                     display: "flex",
                     alignItems: "center",
                     justifyContent: "space-between",
-                    gap: "1rem",
+                    gap: "0.85rem",
                     borderColor: isSelected ? "#6ec7cd" : "#e1edf5",
                     cursor: "pointer",
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", gap: "1rem" }}>
-                    <DoctorAvatar id={doc.avatarId} name={doc.name} size={86} rounded="16px" />
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.85rem" }}>
+                    <DoctorAvatar id={doc.avatarId} name={doc.name} size={68} rounded="14px" />
                     <div>
-                      <h3 style={{ fontSize: "1.18rem", marginBottom: 2 }}>{doc.name}</h3>
+                      <h3 style={{ fontSize: "1.18rem", marginBottom: 2, color: "#0C2454" }}>
+                        {doc.name}
+                      </h3>
                       <div style={{ color: "#3d5575", fontSize: "0.92rem", marginBottom: 4 }}>
                         {doc.specialty}
                       </div>
@@ -556,23 +683,21 @@ export function FindDoctorsPage() {
                       >
                         <Calendar size={15} /> Book Appointment
                       </button>
-                      <button
-                        type="button"
-                        className="vb-btn-outline-rect"
-                        style={{ fontSize: "0.78rem", padding: "0.35rem 0.72rem" }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setReviewDoc(doc);
-                        }}
-                      >
-                        <MessageSquare size={13} color="#0b848c" /> Reviews &amp; Rate
-                      </button>
                     </div>
                   </div>
                 </div>
               );
             })
           )}
+          </div>
+          <PaginationControls
+            page={safeDocPage}
+            totalPages={totalDocPages}
+            totalItems={visibleDoctors.length}
+            pageSize={DOCTORS_PER_PAGE}
+            itemLabel={visibleDoctors.length === 1 ? "doctor" : "doctors"}
+            onPageChange={setDocPage}
+          />
         </div>
       </div>
 
@@ -726,20 +851,38 @@ export function FindDoctorsPage() {
                       <label style={{ display: "block", fontSize: "0.84rem", fontWeight: 700, marginBottom: 6, color: "#0C2454" }}>
                         Select Time Slot
                       </label>
-                      <select
-                        value={bookingSlot}
-                        onChange={(e) => setBookingSlot(e.target.value)}
-                        style={{
-                          width: "100%",
-                          padding: "0.62rem 0.75rem",
-                          borderRadius: 10,
-                          border: "1px solid #cbdbe8",
-                        }}
-                      >
-                        <option>11:00 AM – 11:30 AM</option>
-                        <option>4:00 PM – 4:30 PM</option>
-                        <option>6:30 PM – 7:00 PM</option>
-                      </select>
+                      {(() => {
+                        const bookedSlots = queueSummary?.bookedSlots || [];
+                        const availableSlots = BOOKING_TIME_SLOTS.filter((s) => !bookedSlots.includes(s));
+                        return (
+                          <select
+                            value={bookingSlot}
+                            onChange={(e) => {
+                              setBookingError("");
+                              setBookingSlot(e.target.value);
+                            }}
+                            style={{
+                              width: "100%",
+                              padding: "0.62rem 0.75rem",
+                              borderRadius: 10,
+                              border: "1px solid #cbdbe8",
+                            }}
+                          >
+                            {availableSlots.length === 0 ? (
+                              <option value="">All slots booked for this date</option>
+                            ) : (
+                              BOOKING_TIME_SLOTS.map((slot) => {
+                                const isBooked = bookedSlots.includes(slot);
+                                return (
+                                  <option key={slot} value={slot} disabled={isBooked}>
+                                    {isBooked ? `${slot} (Already Booked)` : slot}
+                                  </option>
+                                );
+                              })
+                            )}
+                          </select>
+                        );
+                      })()}
                     </div>
 
                     <div>
@@ -785,11 +928,15 @@ export function FindDoctorsPage() {
                   </div>
                 </div>
 
-                {/* Live Queue & Clinic Reach Time Preview */}
+                {/* Live Slot Availability & Clinic Reach Time Preview */}
+                {(() => {
+                  const bookedSlots = queueSummary?.bookedSlots || [];
+                  const allBookedForDay = BOOKING_TIME_SLOTS.every((s) => bookedSlots.includes(s));
+                  return (
                 <div
                   style={{
-                    background: bookingMode === "Physical Consultation" ? "#eef8fc" : "#f8fcff",
-                    border: "1px solid #d5e6f2",
+                    background: allBookedForDay ? "#fef2f2" : bookingMode === "Physical Consultation" ? "#eef8fc" : "#f8fcff",
+                    border: allBookedForDay ? "1px solid #fecaca" : "1px solid #d5e6f2",
                     borderRadius: 12,
                     padding: "0.75rem 0.9rem",
                     marginBottom: "0.95rem",
@@ -800,31 +947,35 @@ export function FindDoctorsPage() {
                     gap: "0.35rem",
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontWeight: 700, color: "#0C2454" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontWeight: 700, color: allBookedForDay ? "#b91c1c" : "#0C2454" }}>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                      <Users size={14} color="#0b848c" />
-                      {queueSummary?.willBeWaitlisted
-                        ? `Queue Position #${queueSummary.nextQueuePosition} (${queueSummary.activeInSlotCount} ahead)`
-                        : "Queue Position #1 (Slot Available)"}
+                      <Users size={14} color={allBookedForDay ? "#dc2626" : "#0b848c"} />
+                      {allBookedForDay
+                        ? "All time slots booked on this date"
+                        : `Slot Available (${bookingSlot})`}
                     </span>
-                    <span style={{ color: "#0b848c" }}>
-                      Appt #{queueSummary?.nextAppointmentNumber || 1}
-                    </span>
+                    {!allBookedForDay && (
+                      <span style={{ color: "#0b848c" }}>
+                        Appt #{queueSummary?.nextAppointmentNumber || 1}
+                      </span>
+                    )}
                   </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                    <Clock size={14} color="#0b848c" />
-                    <span>
-                      <strong>Time to Reach Clinic:</strong>{" "}
-                      {queueSummary?.estimatedReachTime || "15 min prior to slot"}
-                    </span>
-                  </div>
-                  {queueSummary?.willBeWaitlisted && (
-                    <div style={{ color: "#b45309", fontSize: "0.76rem", marginTop: 2 }}>
-                      This slot is currently held. You will join the queue and automatically receive
-                      this slot if the patient ahead cancels or is rejected.
+                  {allBookedForDay ? (
+                    <div style={{ color: "#b91c1c", fontSize: "0.76rem" }}>
+                      Every consultation slot for {bookingDoc.name} on {bookingDate} is already booked. Please choose another date.
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+                      <Clock size={14} color="#0b848c" />
+                      <span>
+                        <strong>Time to Reach Clinic:</strong>{" "}
+                        {queueSummary?.estimatedReachTime || "15 min prior to slot"}
+                      </span>
                     </div>
                   )}
                 </div>
+                  );
+                })()}
 
                 {/* Clinic Map & Distance Tracker inside Booking Modal */}
                 <div style={{ marginBottom: "1rem" }}>
@@ -863,7 +1014,12 @@ export function FindDoctorsPage() {
                   <button type="button" className="vb-btn-outline-rect" onClick={() => setBookingDoc(null)}>
                     Cancel
                   </button>
-                  <button type="submit" className="vb-btn-primary-rect">
+                  <button
+                    type="submit"
+                    disabled={!bookingSlot}
+                    className="vb-btn-primary-rect"
+                    style={{ opacity: bookingSlot ? 1 : 0.55 }}
+                  >
                     <CreditCard size={15} /> Proceed to Payment (₹{getSelectedModeFee(bookingDoc, bookingMode)})
                   </button>
                 </div>
@@ -1003,12 +1159,6 @@ export function FindDoctorsPage() {
           </form>
         </div>
       )}
-      <DoctorReviewsModal
-        doctor={reviewDoc}
-        user={user}
-        onClose={() => setReviewDoc(null)}
-        onReviewSubmitted={() => fetchDoctors()}
-      />
     </PortalLayout>
   );
 }

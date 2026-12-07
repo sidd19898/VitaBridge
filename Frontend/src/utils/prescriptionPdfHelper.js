@@ -47,6 +47,11 @@ export function buildPdfPayloadFromEhr({
         .join(", ")
     : "Vitals stable";
 
+  const medsList =
+    Array.isArray(ehrRx.visitMeds) && ehrRx.visitMeds.length > 0
+      ? ehrRx.visitMeds
+      : [ehrRx];
+
   const rawCode = String(ehrRx._id || record?.patientCode || "0001");
   return {
     rxId: `VB-RX-${new Date().getFullYear()}-${rawCode.slice(-4).toUpperCase()}`,
@@ -70,20 +75,19 @@ export function buildPdfPayloadFromEhr({
     lastVisitDate: record?.lastVisit || "",
     patientConsent: "Implied",
     knownAllergies: allergiesText,
-    chiefComplaints: matchingVisit?.summary || matchingVisit?.title || "Teleconsultation evaluation",
+    chiefComplaints:
+      ehrRx.visitSummary || matchingVisit?.summary || matchingVisit?.title || "Teleconsultation evaluation",
     clinicalFindings: vitalsText,
-    diagnosis: matchingVisit?.title || `Prescribed ${ehrRx.medicine}`,
-    medicines: [
-      {
-        name: ehrRx.medicine,
-        dosage: ehrRx.dosage || "",
-        frequency: ehrRx.frequency || "Once Daily",
-        duration: ehrRx.duration || "7 Days",
-        route: "Oral",
-        instructions: "",
-      },
-    ],
-    instructions: matchingVisit?.summary || "Take medication as advised.",
+    diagnosis: ehrRx.visitTitle || matchingVisit?.title || `Prescribed ${ehrRx.medicine}`,
+    medicines: medsList.map((med) => ({
+      name: med.medicine,
+      dosage: med.dosage || "",
+      frequency: med.frequency || "Once Daily",
+      duration: med.duration || "7 Days",
+      route: "Oral",
+      instructions: "",
+    })),
+    instructions: ehrRx.visitSummary || matchingVisit?.summary || "Take medication as advised.",
     lifestyleAdvice: "Maintain adequate hydration, rest, and balanced nutrition.",
     recommendedTests: "None",
     redFlagWarning:
@@ -92,4 +96,67 @@ export function buildPdfPayloadFromEhr({
     issuedDate: ehrRx.date || new Date().toLocaleDateString("en-US"),
     status: "Issued",
   };
+}
+
+/**
+ * Combine stored Prescription documents with EHR-recorded visit prescriptions
+ * so Telemedicine displays a complete history without navigating to another page.
+ */
+export function mergePrescriptionsWithEhr({
+  fullPrescriptions = [],
+  record = null,
+  doctors = [],
+}) {
+  const list = [...(fullPrescriptions || [])];
+  if (!record || !Array.isArray(record.prescriptions) || record.prescriptions.length === 0) {
+    return list;
+  }
+
+  const coveredRxIds = new Set(list.map((p) => p.rxId).filter(Boolean));
+  const coveredDocDates = new Set(
+    list.map(
+      (p) =>
+        `${String(p.doctorName || "").trim().toLowerCase()}|${String(p.issuedDate || "").trim()}`
+    )
+  );
+
+  const grouped = new Map();
+  for (const med of record.prescriptions) {
+    if (med.rxId && coveredRxIds.has(med.rxId)) continue;
+    const docKey = `${String(med.doctor || "").trim().toLowerCase()}|${String(med.date || "").trim()}`;
+    if (coveredDocDates.has(docKey)) continue;
+    if (!grouped.has(docKey)) {
+      grouped.set(docKey, []);
+    }
+    grouped.get(docKey).push(med);
+  }
+
+  const histories = record.medicalHistory || [];
+  for (const meds of grouped.values()) {
+    const first = meds[0];
+    const matchingVisit = histories.find(
+      (h) =>
+        (h.doctor || "").trim().toLowerCase() === (first.doctor || "").trim().toLowerCase() &&
+        (h.date || "") === (first.date || "")
+    );
+    const pdfReady = buildPdfPayloadFromEhr({
+      ehrRx: {
+        ...first,
+        visitMeds: meds,
+        visitTitle: matchingVisit?.title || meds.map((m) => m.medicine).join(", "),
+        visitSummary: matchingVisit?.summary || "",
+      },
+      record,
+      fullPrescriptions: list,
+      doctors,
+    });
+    if (pdfReady) {
+      list.push({
+        ...pdfReady,
+        _id: first._id || `${first.doctor}-${first.date}-${first.medicine}`,
+      });
+    }
+  }
+
+  return list;
 }

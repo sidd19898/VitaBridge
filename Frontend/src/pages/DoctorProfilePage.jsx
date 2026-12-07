@@ -337,17 +337,18 @@ export function DoctorProfilePage({ defaultTab = "personal" }) {
       <div
         style={{
           position: "relative",
-          borderRadius: 18,
-          padding: "1.4rem 1.8rem",
-          marginBottom: "1.25rem",
+          borderRadius: 16,
+          padding: "0.8rem 1.4rem",
+          marginBottom: "0.75rem",
           background: "linear-gradient(95deg, #eff8fc 0%, #d4f1f5 52%, #aee5ec 100%)",
           border: "1px solid #d4eaf3",
           overflow: "hidden",
+          flexShrink: 0,
         }}
       >
         <div style={{ position: "relative", zIndex: 2 }}>
-          <h1 className="vb-page-title" style={{ fontSize: "2rem" }}>Doctor Profile</h1>
-          <p className="vb-page-subtitle" style={{ fontSize: "0.98rem", color: "#2b4670" }}>
+          <h1 className="vb-page-title" style={{ fontSize: "1.6rem" }}>Doctor Profile</h1>
+          <p className="vb-page-subtitle" style={{ fontSize: "0.88rem", color: "#2b4670" }}>
             Manage your clinical credentials, schedule, and account settings
           </p>
         </div>
@@ -396,16 +397,16 @@ export function DoctorProfilePage({ defaultTab = "personal" }) {
       )}
 
       {/* Main Two-Column Grid */}
-      <div className="vb-profile-layout">
+      <div className="vb-profile-layout" style={{ flex: 1, minHeight: 0, overflow: "hidden", alignItems: "stretch" }}>
         {/* Left Profile Card */}
-        <div className="vb-card" style={{ padding: "1.6rem 1.2rem 1.25rem", textAlign: "center", borderRadius: 20 }}>
-          <div style={{ position: "relative", width: 140, height: 140, margin: "0 auto 1rem" }}>
+        <div className="vb-card" style={{ padding: "1.05rem 1rem", textAlign: "center", borderRadius: 18, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+          <div style={{ position: "relative", width: 100, height: 100, margin: "0 auto 0.6rem" }}>
             <img
               src={avatarUrl}
               alt={profile.name}
               style={{
-                width: 140,
-                height: 140,
+                width: 100,
+                height: 100,
                 borderRadius: "50%",
                 objectFit: "cover",
                 objectPosition: "top center",
@@ -519,8 +520,8 @@ export function DoctorProfilePage({ defaultTab = "personal" }) {
         </div>
 
         {/* Right Tabs + Details */}
-        <div>
-          <div style={{ display: "flex", gap: "0.7rem", flexWrap: "wrap", marginBottom: "1.1rem" }}>
+        <div style={{ display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden" }}>
+          <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", marginBottom: "0.75rem", flexShrink: 0 }}>
             {[
               { id: "personal", label: "Personal Info", icon: User },
               { id: "credentials", label: "Credentials & Practice", icon: Award },
@@ -556,10 +557,10 @@ export function DoctorProfilePage({ defaultTab = "personal" }) {
           </div>
 
           {activeTab === "personal" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: "1.1rem" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", flex: 1, minHeight: 0, overflow: "hidden" }}>
               {/* Personal & Clinical Info Card */}
-              <div className="vb-card" style={{ padding: "1.25rem 1.4rem" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1.1rem" }}>
+              <div className="vb-card" style={{ padding: "0.95rem 1.15rem" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.65rem" }}>
                   <div style={{ display: "flex", alignItems: "center", gap: "0.55rem" }}>
                     <Stethoscope size={20} color="#0b848c" />
                     <h3 style={{ fontSize: "1.12rem" }}>Doctor Information</h3>

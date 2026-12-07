@@ -149,6 +149,10 @@ export const api = {
   },
   createPrescription: (payload) =>
     request("/prescriptions", { method: "POST", body: JSON.stringify(payload) }),
+  updatePrescription: (id, payload) =>
+    request(`/prescriptions/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
+  deletePrescription: (id) =>
+    request(`/prescriptions/${id}`, { method: "DELETE" }),
   aiChat: (payload) =>
     request("/ai/chat", { method: "POST", body: JSON.stringify(payload) }),
   recommendDoctorsByAi: (payload) =>

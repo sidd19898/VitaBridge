@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
-import { Link, NavLink, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
-  Home,
-  ClipboardPlus,
+  Calendar,
   Search,
   Video,
   Sparkles,
@@ -12,6 +11,7 @@ import {
   Bell,
   ChevronDown,
   Headphones,
+  Lock,
   LogOut,
   User,
   Settings,
@@ -26,8 +26,8 @@ import { api } from "../services/api";
 import { getActiveDoctorName } from "../utils/doctorUtils";
 
 const PATIENT_NAV = [
-  { to: "/patient/dashboard", label: "Dashboard", icon: Home },
-  { to: "/patient/records", label: "My Records", icon: ClipboardPlus },
+  { to: "/patient/dashboard", label: "EHR", icon: FileText },
+  { to: "/patient/appointments", label: "Appointments", icon: Calendar },
   { to: "/patient/find-doctors", label: "Find Doctors", icon: Search },
   { to: "/patient/telemedicine", label: "Telemedicine", icon: Video },
   { to: "/patient/ai-assistant", label: "AI Assistant", icon: Sparkles },
@@ -40,13 +40,15 @@ const DOCTOR_NAV = [
   { to: "/doctor/e-prescriptions", label: "E-Prescriptions", icon: FileText },
 ];
 
-export function PortalLayout({ mode = "patient", children }) {
+export function PortalLayout({ mode = "patient", consultationLocked = false, children }) {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [supportModal, setSupportModal] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [navLockNotice, setNavLockNotice] = useState("");
   const [notifications, setNotifications] = useState([]);
   const [seenNotifIds, setSeenNotifIds] = useState(() => {
     try {
@@ -215,7 +217,31 @@ export function PortalLayout({ mode = "patient", children }) {
   const profileRoute = mode === "doctor" ? "/doctor/profile" : "/patient/profile";
   const settingsRoute = mode === "doctor" ? "/doctor/settings" : "/patient/settings";
 
+  useEffect(() => {
+    if (!consultationLocked) {
+      setNavLockNotice("");
+      return undefined;
+    }
+    const handleBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [consultationLocked]);
+
+  function notifyNavLocked() {
+    setNavLockNotice("Consultation in progress — end the consultation before switching pages.");
+    setTimeout(() => setNavLockNotice(""), 3800);
+  }
+
   function handleLogout() {
+    if (consultationLocked) {
+      setMenuOpen(false);
+      setDrawerOpen(false);
+      notifyNavLocked();
+      return;
+    }
     setMenuOpen(false);
     setDrawerOpen(false);
     signOut();
@@ -227,7 +253,21 @@ export function PortalLayout({ mode = "patient", children }) {
       <header className="vb-portal-topbar">
         {/* Left Section: Brand Logo & Wordmark */}
         <div style={{ display: "flex", alignItems: "center", gap: "10px", flexShrink: 0, whiteSpace: "nowrap" }}>
-          <Link to="/" style={{ display: "inline-flex", alignItems: "center", flexShrink: 0 }}>
+          <Link
+            to="/"
+            onClick={(e) => {
+              if (consultationLocked) {
+                e.preventDefault();
+                notifyNavLocked();
+              }
+            }}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              flexShrink: 0,
+              cursor: consultationLocked ? "not-allowed" : "pointer",
+            }}
+          >
             <BrandLogo size={28} />
           </Link>
           {mode === "doctor" && (
@@ -253,16 +293,27 @@ export function PortalLayout({ mode = "patient", children }) {
         <nav className="vb-topnav-list" aria-label="Primary navigation">
           {navItems.map((item) => {
             const Icon = item.icon;
+            const blocked = consultationLocked && location.pathname !== item.to;
             return (
               <NavLink
                 key={item.to}
                 to={item.to}
+                title={blocked ? "End active consultation to switch tabs" : item.label}
+                aria-disabled={blocked ? "true" : undefined}
+                onClick={(e) => {
+                  if (blocked) {
+                    e.preventDefault();
+                    notifyNavLocked();
+                  }
+                }}
+                style={blocked ? { opacity: 0.45, cursor: "not-allowed" } : undefined}
                 className={({ isActive }) =>
                   `vb-topnav-item${isActive ? " active" : ""}`
                 }
               >
                 <Icon size={16} />
                 <span>{item.label}</span>
+                {blocked && <Lock size={11} style={{ marginLeft: 2, opacity: 0.75 }} />}
               </NavLink>
             );
           })}
@@ -379,6 +430,10 @@ export function PortalLayout({ mode = "patient", children }) {
                         onClick={() => {
                           markNotifsRead([item.id]);
                           setNotifOpen(false);
+                          if (consultationLocked && item.to !== location.pathname) {
+                            notifyNavLocked();
+                            return;
+                          }
                           navigate(item.to);
                         }}
                         style={{
@@ -526,6 +581,10 @@ export function PortalLayout({ mode = "patient", children }) {
                 style={{ width: "100%", border: "none", background: "transparent", cursor: "pointer" }}
                 onClick={() => {
                   setMenuOpen(false);
+                  if (consultationLocked) {
+                    notifyNavLocked();
+                    return;
+                  }
                   navigate(profileRoute);
                 }}
               >
@@ -537,6 +596,10 @@ export function PortalLayout({ mode = "patient", children }) {
                 style={{ width: "100%", border: "none", background: "transparent", cursor: "pointer" }}
                 onClick={() => {
                   setMenuOpen(false);
+                  if (consultationLocked) {
+                    notifyNavLocked();
+                    return;
+                  }
                   navigate(settingsRoute);
                 }}
               >
@@ -588,17 +651,26 @@ export function PortalLayout({ mode = "patient", children }) {
           <aside className="vb-mobile-drawer" aria-label="Mobile navigation drawer">
             {navItems.map((item) => {
               const Icon = item.icon;
+              const blocked = consultationLocked && location.pathname !== item.to;
               return (
                 <NavLink
                   key={item.to}
                   to={item.to}
-                  onClick={() => setDrawerOpen(false)}
+                  onClick={(e) => {
+                    setDrawerOpen(false);
+                    if (blocked) {
+                      e.preventDefault();
+                      notifyNavLocked();
+                    }
+                  }}
+                  style={blocked ? { opacity: 0.45, cursor: "not-allowed" } : undefined}
                   className={({ isActive }) =>
                     `vb-nav-item${isActive ? " active" : ""}`
                   }
                 >
                   <Icon size={18} />
                   <span>{item.label}</span>
+                  {blocked && <Lock size={12} style={{ marginLeft: "auto" }} />}
                 </NavLink>
               );
             })}
@@ -611,6 +683,10 @@ export function PortalLayout({ mode = "patient", children }) {
               style={{ width: "100%", border: "none", background: "transparent", cursor: "pointer" }}
               onClick={() => {
                 setDrawerOpen(false);
+                if (consultationLocked) {
+                  notifyNavLocked();
+                  return;
+                }
                 navigate(profileRoute);
               }}
             >
@@ -623,6 +699,10 @@ export function PortalLayout({ mode = "patient", children }) {
               style={{ width: "100%", border: "none", background: "transparent", cursor: "pointer" }}
               onClick={() => {
                 setDrawerOpen(false);
+                if (consultationLocked) {
+                  notifyNavLocked();
+                  return;
+                }
                 navigate(settingsRoute);
               }}
             >
@@ -652,6 +732,31 @@ export function PortalLayout({ mode = "patient", children }) {
             </button>
           </aside>
         </>
+      )}
+
+      {navLockNotice && (
+        <div
+          role="status"
+          style={{
+            position: "fixed",
+            top: 70,
+            left: "50%",
+            transform: "translateX(-50%)",
+            background: "#0C2454",
+            color: "#ffffff",
+            padding: "0.52rem 1rem",
+            borderRadius: 9999,
+            fontSize: "0.82rem",
+            fontWeight: 700,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 7,
+            boxShadow: "0 10px 28px rgba(12, 36, 84, 0.25)",
+            zIndex: 140,
+          }}
+        >
+          <Lock size={14} color="#fde68a" /> {navLockNotice}
+        </div>
       )}
 
       <div className="vb-portal-body">

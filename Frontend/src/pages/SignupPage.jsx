@@ -31,6 +31,7 @@ export function SignupPage() {
   const navigate = useNavigate();
   const { signInUser } = useAuth();
   const [role, setRole] = useState("patient");
+  const [doctorStep, setDoctorStep] = useState(1);
 
   // Common User Fields (PDF Pages 1, 12-14)
   const [name, setName] = useState("");
@@ -160,19 +161,19 @@ export function SignupPage() {
   }
 
   return (
-    <div className="vb-auth-page" style={{ alignItems: "start", paddingTop: "2rem" }}>
-      <div style={{ maxWidth: 500, paddingTop: "1.5rem" }}>
-        <Link to="/" style={{ display: "inline-block", marginBottom: "2rem" }}>
-          <BrandLogo size={42} />
+    <div className="vb-auth-page">
+      <div style={{ maxWidth: 500 }}>
+        <Link to="/" style={{ display: "inline-block", marginBottom: "1.35rem" }}>
+          <BrandLogo size={40} />
         </Link>
 
-        <h1 className="vb-hero-title" style={{ fontSize: "clamp(2.2rem, 3.6vw, 3.1rem)" }}>
+        <h1 className="vb-hero-title" style={{ fontSize: "clamp(2rem, 3.3vw, 2.85rem)", marginBottom: "0.85rem" }}>
           Bridging the Gap Between{" "}
           <span className="teal">Patients</span> and{" "}
           <span className="teal">Doctors</span>
         </h1>
 
-        <p style={{ color: "#334d70", fontSize: "1.1rem", lineHeight: 1.55, marginBottom: "1.75rem" }}>
+        <p style={{ color: "#334d70", fontSize: "1.02rem", lineHeight: 1.5, marginBottom: "1.25rem" }}>
           Smart, secure and seamless healthcare for a healthier tomorrow.
         </p>
 
@@ -209,32 +210,66 @@ export function SignupPage() {
         </div>
       </div>
 
-      <div className="vb-auth-card" style={{ maxWidth: 560, padding: "1.8rem 2rem" }}>
+      <div className="vb-auth-card" style={{ maxWidth: 560, padding: "1.35rem 1.75rem" }}>
         <div style={{ textAlign: "center" }}>
-          <h2 style={{ fontSize: "1.85rem", fontWeight: 800, marginBottom: "0.2rem" }}>
+          <h2 style={{ fontSize: "1.6rem", fontWeight: 800, marginBottom: "0.15rem" }}>
             Create Your Account
           </h2>
-          <p style={{ color: "#3d5575", fontSize: "0.93rem" }}>
+          <p style={{ color: "#3d5575", fontSize: "0.88rem" }}>
             Join VitaBridge for better healthcare
           </p>
         </div>
 
-        <div className="vb-role-switch" style={{ margin: "1rem 0" }}>
+        <div className="vb-role-switch" style={{ margin: "0.75rem 0" }}>
           <button
             type="button"
             className={`vb-role-btn${role === "patient" ? " active" : ""}`}
-            onClick={() => setRole("patient")}
+            onClick={() => {
+              setRole("patient");
+              setDoctorStep(1);
+            }}
           >
-            <User size={17} /> Patient
+            <User size={16} /> Patient
           </button>
           <button
             type="button"
             className={`vb-role-btn${role === "doctor" ? " active" : ""}`}
-            onClick={() => setRole("doctor")}
+            onClick={() => {
+              setRole("doctor");
+              setDoctorStep(1);
+            }}
           >
-            <Stethoscope size={17} /> Doctor
+            <Stethoscope size={16} /> Doctor
           </button>
         </div>
+
+        {role === "doctor" && (
+          <div style={{ display: "flex", gap: "0.5rem", marginBottom: "0.65rem" }}>
+            {[
+              { step: 1, label: "1. Basic & Credentials" },
+              { step: 2, label: "2. Clinic, Fees & Security" },
+            ].map((s) => (
+              <button
+                key={s.step}
+                type="button"
+                onClick={() => setDoctorStep(s.step)}
+                style={{
+                  flex: 1,
+                  padding: "0.38rem 0.65rem",
+                  borderRadius: 10,
+                  border: doctorStep === s.step ? "1.5px solid #0b848c" : "1px solid #d9e6f2",
+                  background: doctorStep === s.step ? "#e6f7f8" : "#f8fbfd",
+                  color: doctorStep === s.step ? "#075b67" : "#4e6785",
+                  fontSize: "0.78rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {error && (
           <div
@@ -253,6 +288,7 @@ export function SignupPage() {
         )}
 
         <form onSubmit={handleSubmit}>
+          {(role === "patient" || doctorStep === 1) && (
           <div className="vb-auth-grid-2">
             <div className="vb-input-group">
               <User size={17} color="#4e6785" />
@@ -296,6 +332,7 @@ export function SignupPage() {
               />
             </div>
           </div>
+          )}
 
           {role === "patient" ? (
             <>
@@ -375,7 +412,7 @@ export function SignupPage() {
                 </div>
               </div>
             </>
-          ) : (
+          ) : doctorStep === 1 ? (
             <>
               <div className="vb-auth-grid-2">
                 <div className="vb-input-group">
@@ -439,13 +476,30 @@ export function SignupPage() {
                     onChange={(e) => setClinicCity(e.target.value)}
                   />
                 </div>
-
               </div>
 
-              <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "#075b67", marginBottom: "0.4rem" }}>
+              <button
+                type="button"
+                className="vb-btn-primary"
+                style={{ width: "100%", padding: "0.72rem", fontSize: "0.95rem" }}
+                onClick={() => {
+                  if (!name.trim() || !email.trim() || !registrationNumber.trim()) {
+                    setError("Please fill Full Name, Email Address, and Medical Reg. Number.");
+                    return;
+                  }
+                  setError("");
+                  setDoctorStep(2);
+                }}
+              >
+                Continue to Fees &amp; Password <ArrowRight size={17} />
+              </button>
+            </>
+          ) : (
+            <>
+              <div style={{ fontSize: "0.78rem", fontWeight: 700, color: "#075b67", marginBottom: "0.35rem" }}>
                 Consultation Fees (Required: Physical &gt; Video &gt; Chat)
               </div>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "0.6rem", marginBottom: "0.75rem" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: "0.55rem", marginBottom: "0.65rem" }}>
                 <div className="vb-input-group" style={{ marginBottom: 0 }}>
                   <IndianRupee size={15} color="#4e6785" />
                   <input
@@ -484,8 +538,8 @@ export function SignupPage() {
                 </div>
               </div>
 
-              <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "0.85rem" }}>
-                <label style={{ display: "flex", alignItems: "center", gap: "0.45rem", fontSize: "0.85rem", color: "#1e3a6e", cursor: "pointer" }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "0.65rem" }}>
+                <label style={{ display: "flex", alignItems: "center", gap: "0.45rem", fontSize: "0.84rem", color: "#1e3a6e", cursor: "pointer" }}>
                   <input
                     type="checkbox"
                     checked={homeVisit}
@@ -499,12 +553,15 @@ export function SignupPage() {
                     placeholder="Home Visit Fee (₹)"
                     value={homeVisitFee}
                     onChange={(e) => setHomeVisitFee(e.target.value)}
-                    style={{ width: 150, padding: "0.4rem 0.65rem", borderRadius: 8, border: "1px solid #cbdbe8", fontSize: "0.84rem" }}
+                    style={{ width: 150, padding: "0.36rem 0.6rem", borderRadius: 8, border: "1px solid #cbdbe8", fontSize: "0.82rem" }}
                   />
                 )}
               </div>
             </>
           )}
+
+          {(role === "patient" || doctorStep === 2) && (
+            <>
 
           <div className="vb-auth-grid-2">
             <div className="vb-input-group">
@@ -597,17 +654,31 @@ export function SignupPage() {
             </span>
           </label>
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="vb-btn-primary"
-            style={{ width: "100%", padding: "0.82rem", fontSize: "1rem" }}
-          >
-            {loading ? "Creating Account..." : "Sign Up"} <ArrowRight size={18} />
-          </button>
+          <div style={{ display: "flex", gap: "0.6rem" }}>
+            {role === "doctor" && (
+              <button
+                type="button"
+                className="vb-btn-outline-rect"
+                onClick={() => setDoctorStep(1)}
+                style={{ padding: "0.72rem 1rem" }}
+              >
+                ← Back
+              </button>
+            )}
+            <button
+              type="submit"
+              disabled={loading}
+              className="vb-btn-primary"
+              style={{ flex: 1, padding: "0.74rem", fontSize: "0.96rem" }}
+            >
+              {loading ? "Creating Account..." : "Sign Up"} <ArrowRight size={18} />
+            </button>
+          </div>
+          </>
+          )}
         </form>
 
-        <p style={{ textAlign: "center", fontSize: "0.9rem", color: "#2b4670", marginTop: "1.15rem" }}>
+        <p style={{ textAlign: "center", fontSize: "0.86rem", color: "#2b4670", marginTop: "0.75rem" }}>
           Already have an account?{" "}
           <Link to="/login" style={{ color: "#0b848c", fontWeight: 700 }}>
             Log In

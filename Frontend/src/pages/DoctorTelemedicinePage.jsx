@@ -1,30 +1,51 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
-  Send,
-  FilePlus2,
-  ClipboardList,
-  Video,
-  MessageSquare,
+  ArrowLeft,
   Building2,
-  MapPin,
-  Clock,
-  Hash,
   Calendar,
-  Save,
   CheckCircle2,
+  ClipboardList,
+  Clock,
+  FilePlus2,
   FileText,
-  PhoneOff,
+  FolderOpen,
+  Hash,
+  Info,
   Lock,
+  MapPin,
+  MessageSquare,
+  PhoneOff,
+  Save,
+  Video,
 } from "lucide-react";
 import { PortalLayout } from "../components/PortalLayout";
 import { DoctorAvatar } from "../components/DoctorAvatar";
 import { LiveVideoCallStage } from "../components/LiveVideoCallStage";
+import { PrescriptionPdfModal } from "../components/PrescriptionPdfModal";
+import {
+  TeleconsultLockedView,
+  TeleconsultPhysicalView,
+  TeleconsultReadyView,
+} from "../components/TeleconsultPreJoinViews";
+import { TeleconsultRightPanel } from "../components/TeleconsultRightPanel";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { getActiveDoctorName } from "../utils/doctorUtils";
-import { getConsultationDraft, updateConsultationDraft } from "../utils/consultationDraft";
+import {
+  buildAutoFetchedRxMetadata,
+  formatConsultationTimestamp,
+  generateUniqueRxId,
+  getConsultationDraft,
+  updateConsultationDraft,
+} from "../utils/consultationDraft";
 import { buildTeleconsultRoomId, useTeleconsultRoom } from "../hooks/useTeleconsultRoom";
+import {
+  formatDurationMmSs,
+  getConsultationAvailability,
+  normalizePreferredTeleMode,
+} from "../utils/teleconsultSchedule";
+import { mergePrescriptionsWithEhr } from "../utils/prescriptionPdfHelper";
 
 function getDoctorVisual(doctorName = "") {
   const lower = doctorName.toLowerCase();
@@ -41,23 +62,32 @@ export function DoctorTelemedicinePage() {
   const doctorVisual = getDoctorVisual(currentDoctorName);
 
   const [patients, setPatients] = useState([]);
+  const [doctorProfile, setDoctorProfile] = useState(null);
+  const [doctorCatalog, setDoctorCatalog] = useState([]);
   const [selectedPatient, setSelectedPatient] = useState(location.state?.patient || null);
   const [activeAppt, setActiveAppt] = useState(null);
-  const [bookedMode, setBookedMode] = useState(() => {
-    const pref = String(location.state?.preferredMode || "").toLowerCase();
-    if (pref.includes("physical")) return "physical";
-    if (pref.includes("chat")) return "chat";
-    return "video";
+  const [patientPrescriptions, setPatientPrescriptions] = useState([]);
+
+  const [hasJoined, setHasJoined] = useState(false);
+  const [chosenMode, setChosenMode] = useState(() => {
+    const pref = normalizePreferredTeleMode("", location.state?.preferredMode);
+    return pref === "physical" ? "video" : pref;
   });
-  const [chatTab, setChatTab] = useState("chat");
+  const [bookedMode, setBookedMode] = useState(() => {
+    const pref = normalizePreferredTeleMode("", location.state?.preferredMode);
+    return pref;
+  });
+
+  const [rightTab, setRightTab] = useState("chat"); // "chat" | "notes" | "prescription"
   const [chatText, setChatText] = useState("");
   const [notes, setNotes] = useState("");
   const [savingNote, setSavingNote] = useState(false);
   const [savedNoteMsg, setSavedNoteMsg] = useState("");
-  const [viewingSavedNote, setViewingSavedNote] = useState(null);
   const [endBusy, setEndBusy] = useState(false);
   const [confirmEndModal, setConfirmEndModal] = useState(false);
-  const chatEndRef = useRef(null);
+  const [pdfRx, setPdfRx] = useState(null);
+  const [sessionSeconds, setSessionSeconds] = useState(0);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
     api
@@ -77,11 +107,22 @@ export function DoctorTelemedicinePage() {
         }
       })
       .catch(() => {});
-  }, [currentDoctorName]);
+
+    api
+      .getDoctorProfile(user?.email || "meera@vitabridge.in")
+      .then((res) => setDoctorProfile(res.data || null))
+      .catch(() => {});
+
+    api
+      .getDoctors()
+      .then((res) => setDoctorCatalog(res.data || []))
+      .catch(() => {});
+  }, [currentDoctorName, user?.email]);
 
   useEffect(() => {
     if (!selectedPatient?.patientCode) return;
-    setViewingSavedNote(null);
+    setHasJoined(false);
+    setSessionSeconds(0);
     const draft = getConsultationDraft(selectedPatient.patientCode);
     setNotes(
       draft.clinicalNotes ||
@@ -102,19 +143,29 @@ export function DoctorTelemedicinePage() {
           list[0] ||
           null;
         setActiveAppt(active);
-        const modeLower = String(active?.mode || location.state?.preferredMode || "").toLowerCase();
-        if (modeLower.includes("physical") || modeLower.includes("person") || modeLower.includes("clinic")) {
-          setBookedMode("physical");
-        } else if (modeLower.includes("chat")) {
-          setBookedMode("chat");
-        } else {
-          setBookedMode("video");
-        }
+        const normMode = normalizePreferredTeleMode(
+          active?.mode,
+          location.state?.preferredMode
+        );
+        setBookedMode(normMode);
+        const effMode = normMode === "physical" ? "video" : normMode;
+        setChosenMode(effMode);
+        setRightTab(effMode === "chat" ? "chat" : "prescription");
       })
       .catch(() => {
         setActiveAppt(null);
       });
-  }, [selectedPatient?.patientCode, currentDoctorName, location.state?.appointmentId, location.state?.preferredMode]);
+
+    api
+      .getPrescriptions("", "", selectedPatient.patientCode)
+      .then((res) => setPatientPrescriptions(res.data || []))
+      .catch(() => setPatientPrescriptions([]));
+  }, [
+    selectedPatient?.patientCode,
+    currentDoctorName,
+    location.state?.appointmentId,
+    location.state?.preferredMode,
+  ]);
 
   const activePatientCode = selectedPatient?.patientCode || "";
   const roomId = activePatientCode
@@ -127,18 +178,32 @@ export function DoctorTelemedicinePage() {
     doctorName: currentDoctorName,
     userName: currentDoctorName,
     role: "doctor",
-    initialMode: bookedMode === "chat" ? "chat" : "video",
+    initialMode: chosenMode === "chat" ? "chat" : "video",
   });
 
-  useEffect(() => {
-    if (bookedMode === "chat" || bookedMode === "video") {
-      room.changeSessionMode?.(bookedMode);
-    }
-  }, [bookedMode]);
+  const availability = getConsultationAvailability(activeAppt, nowMs);
+  const isSessionEnded =
+    activeAppt?.status === "Completed" || Boolean(room.sessionEndedInfo);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [room.messages.length, room.typingUser]);
+    if (!availability.isLocked) return;
+    const t = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [availability.isLocked]);
+
+  useEffect(() => {
+    if (!hasJoined || isSessionEnded) return;
+    const t = setInterval(() => setSessionSeconds((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [hasJoined, isSessionEnded]);
+
+  // Auto-enter stage on incoming call when window is open
+  useEffect(() => {
+    if (room.callState === "incoming" && !availability.isLocked) {
+      setHasJoined(true);
+      setChosenMode(room.incomingCall?.callMode === "audio" ? "audio" : "video");
+    }
+  }, [room.callState, room.incomingCall?.callMode, availability.isLocked]);
 
   useEffect(() => {
     if (!room.sessionEndedInfo || !selectedPatient?.patientCode) return;
@@ -156,12 +221,21 @@ export function DoctorTelemedicinePage() {
         if (updated) setActiveAppt(updated);
       })
       .catch(() => {});
-    setSavedNoteMsg(
-      `${room.sessionEndedInfo.endedByName || "Participant"} ended the consultation — session marked Completed.`
-    );
   }, [room.sessionEndedInfo]);
 
-  const isSessionEnded = activeAppt?.status === "Completed" || Boolean(room.sessionEndedInfo);
+  async function handleJoinConsultation() {
+    setHasJoined(true);
+    if (chosenMode === "chat") {
+      room.changeSessionMode?.("chat");
+      setRightTab("chat");
+      return;
+    }
+    setRightTab("prescription");
+    room.changeSessionMode?.("video");
+    if (!isSessionEnded) {
+      await room.startCall(chosenMode === "audio" ? "audio" : "video");
+    }
+  }
 
   async function handleEndConsultation() {
     if (!activeAppt?._id) return;
@@ -181,7 +255,7 @@ export function DoctorTelemedicinePage() {
         appointmentId: activeAppt._id,
       });
       setConfirmEndModal(false);
-      setSavedNoteMsg("Consultation ended and marked Completed. Chat & video closed; payment finalized.");
+      setSavedNoteMsg("Consultation completed & saved to medical records.");
     } catch (err) {
       setSavedNoteMsg(err.message || "Could not end consultation right now.");
     } finally {
@@ -196,9 +270,11 @@ export function DoctorTelemedicinePage() {
     try {
       const modeLabel =
         bookedMode === "physical"
-          ? "Physical Consultant"
-          : bookedMode === "chat"
+          ? "Physical Consultation"
+          : chosenMode === "chat"
           ? "Chat Session"
+          : chosenMode === "audio"
+          ? "Audio Call"
           : "Video Call";
       const res = await api.saveAppointmentNotes(activeAppt._id, {
         text: notes.trim(),
@@ -211,9 +287,16 @@ export function DoctorTelemedicinePage() {
       }
       updateConsultationDraft(selectedPatient.patientCode, {
         clinicalNotes: notes.trim(),
-        consultationMode: bookedMode === "chat" ? "Text/Chat" : bookedMode === "physical" ? "Physical Visit" : "Video",
+        consultationMode:
+          chosenMode === "chat"
+            ? "Text/Chat"
+            : bookedMode === "physical"
+            ? "Physical Visit"
+            : chosenMode === "audio"
+            ? "Audio"
+            : "Video",
       });
-      setSavedNoteMsg("Clinical note saved to this consultation.");
+      setSavedNoteMsg("Note saved to patient consultation record.");
       setTimeout(() => setSavedNoteMsg(""), 3500);
     } catch (err) {
       setSavedNoteMsg(err.message || "Could not save note right now.");
@@ -230,549 +313,492 @@ export function DoctorTelemedicinePage() {
     await room.sendMessage(text);
   }
 
-  return (
-    <PortalLayout mode="doctor">
-      <div className="vb-page-header" style={{ alignItems: "center" }}>
-        <div>
-          <h1 className="vb-page-title">Live Telemedicine</h1>
-          <p className="vb-page-subtitle">
-            {currentDoctorName} · Live WebRTC Video &amp; Real-Time Patient Chat
-          </p>
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", flexWrap: "wrap" }}>
-          {patients.length > 0 && (
-            <select
-              value={activePatientCode}
-              onChange={(e) => {
-                const next = patients.find((p) => p.patientCode === e.target.value);
-                if (next) setSelectedPatient(next);
-              }}
-              style={{
-                border: "1px solid #cbdbe8",
-                borderRadius: 10,
-                padding: "0.45rem 0.75rem",
-                fontSize: "0.86rem",
-                color: "#0C2454",
-                background: "#fff",
-              }}
-            >
-              {patients.map((p) => (
-                <option key={p.patientCode} value={p.patientCode}>
-                  {p.name} ({p.patientCode})
-                </option>
-              ))}
-            </select>
-          )}
-          <span className="vb-security-pill-compact" style={{ background: "#e5f6f4", color: "#07635e", borderColor: "#b5ebe5" }}>
-            {bookedMode === "physical" ? (
-              <Building2 size={14} />
-            ) : bookedMode === "chat" ? (
-              <MessageSquare size={14} />
-            ) : (
-              <Video size={14} />
-            )}
-            {bookedMode === "physical"
-              ? "Booked: Physical Visit"
-              : bookedMode === "chat"
-              ? "Booked: Chat Session"
-              : "Booked: Video Call"}
-          </span>
-          {bookedMode !== "physical" && (
-            <span className="vb-security-pill-compact">
-              <span
-                style={{
-                  width: 9,
-                  height: 9,
-                  borderRadius: "50%",
-                  background: room.peerOnline ? "#16a34a" : "#f59e0b",
-                }}
-              />
-              {room.peerOnline ? "Patient Online" : "Waiting for Patient"}
-            </span>
-          )}
-        </div>
-      </div>
+  async function handleCreateInlinePrescription({
+    status = "Issued",
+    diagnosis = "",
+    chiefComplaints = "",
+    clinicalFindings = "",
+    recommendedInvestigations = "",
+    medicines = [],
+    generalAdvice = "",
+    followUpPlan = "",
+    redFlagWarnings = "",
+  }) {
+    if (!selectedPatient?.patientCode) {
+      throw new Error("No patient selected.");
+    }
+    const modeLabel =
+      chosenMode === "chat"
+        ? "Text/Chat"
+        : chosenMode === "audio" || room.callMode === "audio"
+        ? "Audio"
+        : "Video";
 
+    const autoFetched = buildAutoFetchedRxMetadata({
+      doctorName: currentDoctorName,
+      doctorProfile,
+      doctorCatalog,
+      patientRecord: selectedPatient,
+      appointments: activeAppt ? [activeAppt] : [],
+      consultationModeOverride: modeLabel,
+      rxId: generateUniqueRxId(),
+      consultationDateTime: formatConsultationTimestamp(),
+    });
+
+    if (status === "Issued") {
+      if (!autoFetched.registrationNumber?.trim()) {
+        throw new Error("Missing Medical Registration Number (SMC / NMC) on your Doctor Profile.");
+      }
+      if (!autoFetched.digitalSignatureUrl?.trim()) {
+        throw new Error("Missing Digital Signature URL on your Doctor Profile.");
+      }
+    }
+
+    const mappedMeds = medicines.map((m) => {
+      const upperName = m.medicineName.trim().toUpperCase();
+      const strengthUpper = m.strength.trim().toUpperCase();
+      return {
+        name:
+          strengthUpper && !upperName.includes(strengthUpper)
+            ? `${upperName} ${strengthUpper}`
+            : upperName,
+        medicineName: upperName,
+        strength: strengthUpper,
+        dosage: strengthUpper,
+        frequency: m.dosageFrequency.trim() || "Once Daily",
+        dosageFrequency: m.dosageFrequency.trim() || "Once Daily",
+        duration: m.duration.trim() || "3 Days",
+        route: m.route.trim() || "Oral",
+        instructions: m.instructions.trim() || "After food",
+      };
+    });
+
+    const resolvedAdvice =
+      generalAdvice.trim() ||
+      "Maintain adequate hydration, take proper rest, and eat light home-cooked meals.";
+    const resolvedRedFlags =
+      redFlagWarnings.trim() ||
+      "Seek immediate in-person care if experiencing difficulty breathing, persistent high fever, chest pain, severe dizziness, or worsening symptoms.";
+    const resolvedFollowUp = followUpPlan.trim() || "Review after 3 days";
+    const resolvedTests =
+      recommendedInvestigations.trim() || (status === "Draft" ? "" : "None");
+
+    const payload = {
+      ...autoFetched,
+      rxId: autoFetched.prescriptionId,
+      doctorRegNo: autoFetched.registrationNumber,
+      doctorQualifications: autoFetched.qualifications,
+      patientConsent: autoFetched.consentStatus,
+      chiefComplaints: chiefComplaints.trim() || diagnosis || notes.trim(),
+      clinicalFindings: clinicalFindings.trim() || notes.trim(),
+      diagnosis,
+      medicines: mappedMeds,
+      generalAdvice: resolvedAdvice,
+      lifestyleAdvice: resolvedAdvice,
+      instructions: resolvedAdvice,
+      recommendedInvestigations: resolvedTests,
+      recommendedTests: resolvedTests,
+      redFlagWarnings: resolvedRedFlags,
+      redFlagWarning: resolvedRedFlags,
+      followUpPlan: resolvedFollowUp,
+      followUpSchedule: resolvedFollowUp,
+      status,
+    };
+
+    const res = await api.createPrescription(payload);
+    const rxRes = await api.getPrescriptions("", "", selectedPatient.patientCode);
+    setPatientPrescriptions(rxRes.data || []);
+    return res.data;
+  }
+
+  function handleNavigateEPrescription() {
+    navigate("/doctor/e-prescriptions", {
+      state: {
+        patient: selectedPatient,
+        diagnosis: getConsultationDraft(selectedPatient.patientCode).diagnosis,
+        clinicalNotes: notes,
+        consultationMode:
+          bookedMode === "physical"
+            ? "Physical Visit"
+            : chosenMode === "chat"
+            ? "Text/Chat"
+            : chosenMode === "audio" || room.callMode === "audio"
+            ? "Audio"
+            : "Video",
+      },
+    });
+  }
+
+  const displayedTimer = room.callState === "connected" ? room.callSeconds : sessionSeconds;
+
+  const isConsultationLocked = Boolean(hasJoined && !isSessionEnded && bookedMode !== "physical");
+
+  const patientSelectorControl = patients.length > 0 && !isConsultationLocked && (
+    <select
+      value={activePatientCode}
+      onChange={(e) => {
+        const next = patients.find((p) => p.patientCode === e.target.value);
+        if (next) setSelectedPatient(next);
+      }}
+      style={{
+        border: "1px solid #cbdbe8",
+        borderRadius: 9,
+        padding: "0.34rem 0.68rem",
+        fontSize: "0.8rem",
+        color: "#0C2454",
+        background: "#fff",
+        fontWeight: 600,
+      }}
+    >
+      {patients.map((p) => (
+        <option key={p.patientCode} value={p.patientCode}>
+          {p.name} ({p.patientCode})
+        </option>
+      ))}
+    </select>
+  );
+
+  return (
+    <PortalLayout mode="doctor" consultationLocked={isConsultationLocked}>
       {!selectedPatient ? (
-        <div className="vb-card" style={{ padding: "2rem", textAlign: "center", color: "#526a88" }}>
+        <div
+          className="vb-card"
+          style={{
+            flex: 1,
+            minHeight: 0,
+            display: "grid",
+            placeItems: "center",
+            padding: "2rem",
+            textAlign: "center",
+            color: "#526a88",
+          }}
+        >
           No accepted patients yet. Accept an incoming appointment request on Consultations first to start a live video or chat session.
         </div>
+      ) : bookedMode === "physical" ? (
+        /* Physical In-Clinic Visit View */
+        <TeleconsultPhysicalView
+          mode="doctor"
+          appointment={activeAppt}
+          patientName={selectedPatient.name}
+          patientCode={selectedPatient.patientCode}
+          onViewEhr={() => navigate("/doctor/patient-records")}
+          onGenerateRx={handleNavigateEPrescription}
+          onEndConsultation={
+            activeAppt && !isSessionEnded && ["Confirmed", "Pending"].includes(activeAppt.status)
+              ? () => setConfirmEndModal(true)
+              : undefined
+          }
+          notesValue={notes}
+          onNotesChange={(val) => {
+            setNotes(val);
+            updateConsultationDraft(selectedPatient.patientCode, {
+              clinicalNotes: val,
+              consultationMode: "Physical Visit",
+            });
+          }}
+          onSaveNotes={activeAppt?._id ? handleSaveNotes : undefined}
+          savingNote={savingNote}
+          noteStatus={savedNoteMsg}
+          headerExtra={patientSelectorControl}
+        />
+      ) : availability.isLocked && !hasJoined ? (
+        /* Stage 1: Doctor Locked Consultation Reference UI */
+        <TeleconsultLockedView
+          mode="doctor"
+          appointment={activeAppt}
+          patientName={selectedPatient.name}
+          patientCode={selectedPatient.patientCode}
+          countdownHms={availability.countdownHms}
+          startTimeLabel={availability.startTimeLabel}
+          reason={availability.reason}
+          headerExtra={patientSelectorControl}
+        />
+      ) : !hasJoined && !isSessionEnded ? (
+        /* Stage 2: Doctor Ready to Join Reference UI */
+        <TeleconsultReadyView
+          mode="doctor"
+          appointment={activeAppt}
+          selectedMode={chosenMode}
+          onJoinConsultation={handleJoinConsultation}
+          patientName={selectedPatient.name}
+          patientCode={selectedPatient.patientCode}
+          headerExtra={patientSelectorControl}
+        />
       ) : (
-        <>
+        /* Stage 3: Doctor Active Live Consultation Reference UI */
+        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: "0.72rem", overflow: "hidden" }}>
+          {/* Top Consultation Status Bar */}
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "0.65rem",
+              flexWrap: "wrap",
+              flexShrink: 0,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", flexWrap: "wrap" }}>
+              <div
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 7,
+                  background: isSessionEnded ? "#f1f5f9" : "#dcfce7",
+                  color: isSessionEnded ? "#334155" : "#0f766e",
+                  padding: "0.34rem 0.85rem",
+                  borderRadius: 9999,
+                  fontSize: "0.82rem",
+                  fontWeight: 700,
+                }}
+              >
+                <span style={{ width: 8, height: 8, borderRadius: "50%", background: isSessionEnded ? "#64748b" : "#16a34a" }} />
+                <span>{isSessionEnded ? "Consultation Completed" : "Consultation in Progress"}</span>
+              </div>
+              <div
+                style={{
+                  background: "#eef6fc",
+                  border: "1px solid #d5e6f7",
+                  borderRadius: 9999,
+                  padding: "0.28rem 0.82rem",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                }}
+              >
+                <Clock size={14} color="#0C2454" />
+                <div style={{ lineHeight: 1.05 }}>
+                  <div style={{ fontSize: "0.84rem", fontWeight: 800, color: "#0C2454", fontVariantNumeric: "tabular-nums" }}>
+                    {formatDurationMmSs(displayedTimer)}
+                  </div>
+                  <div style={{ fontSize: "0.61rem", color: "#4e6785", fontWeight: 600 }}>Session Time</div>
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", flexWrap: "wrap" }}>
+              {patientSelectorControl}
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: 6,
+                  background: "#f4f9fd",
+                  border: "1px solid #d9e8f5",
+                  borderRadius: 9999,
+                  padding: "0.3rem 0.72rem",
+                  fontSize: "0.76rem",
+                  fontWeight: 700,
+                  color: "#0C2454",
+                }}
+              >
+                <span style={{ width: 8, height: 8, borderRadius: "50%", background: room.peerOnline ? "#16a34a" : "#f59e0b" }} />
+                {room.peerOnline ? "Patient Online" : "Waiting"}
+              </span>
+              {activeAppt && !isSessionEnded && ["Confirmed", "Pending"].includes(activeAppt.status) && (
+                <button
+                  type="button"
+                  disabled={endBusy}
+                  onClick={() => setConfirmEndModal(true)}
+                  style={{
+                    border: "none",
+                    borderRadius: 9999,
+                    background: "#ef4444",
+                    color: "#ffffff",
+                    padding: "0.42rem 0.9rem",
+                    fontSize: "0.8rem",
+                    fontWeight: 700,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 6,
+                    cursor: "pointer",
+                  }}
+                >
+                  <PhoneOff size={14} /> End Consultation
+                </button>
+              )}
+            </div>
+          </div>
+
           {isSessionEnded && (
             <div
-              className="vb-card"
               style={{
-                padding: "0.85rem 1.15rem",
-                marginBottom: "1rem",
                 background: "#f0fdf4",
                 border: "1px solid #bbf7d0",
                 color: "#166534",
+                borderRadius: 12,
+                padding: "0.45rem 0.9rem",
+                fontSize: "0.8rem",
+                fontWeight: 700,
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
-                flexWrap: "wrap",
-                gap: "0.6rem",
-                fontWeight: 700,
-                fontSize: "0.86rem",
+                flexShrink: 0,
               }}
             >
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                <CheckCircle2 size={16} /> Consultation Completed — Chat &amp; Video session is closed.
+                <CheckCircle2 size={15} /> Consultation Completed — Chat &amp; Video session is closed.
               </span>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: "0.78rem", color: "#334155" }}>
-                <Lock size={13} /> Payment finalized (non-refundable)
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: "0.75rem", color: "#334155" }}>
+                <Lock size={12} /> Payment finalized (non-refundable)
               </span>
             </div>
           )}
 
-          {bookedMode === "video" && (
-            <div style={{ marginBottom: "1.15rem" }}>
-              <LiveVideoCallStage
+          {/* Main Active Consultation Split Grid */}
+          <div className="vb-tele-active-grid">
+            {/* Left Main Column: Full-Height Live Video PiP Stage */}
+            <div style={{ display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden" }}>
+              <div style={{ flex: 1, minHeight: 0 }}>
+                {chosenMode === "chat" ? (
+                  <div
+                    className="vb-card"
+                    style={{
+                      height: "100%",
+                      padding: "1.25rem",
+                      display: "flex",
+                      flexDirection: "column",
+                      justifyContent: "space-between",
+                      background: "linear-gradient(135deg, #f2fbfe 0%, #ffffff 100%)",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "0.75rem" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.8rem" }}>
+                        <DoctorAvatar id="siddhant" name={selectedPatient.name} size={60} rounded="50%" />
+                        <div>
+                          <div style={{ fontSize: "1.08rem", fontWeight: 700, color: "#0C2454" }}>{selectedPatient.name}</div>
+                          <div style={{ fontSize: "0.82rem", color: "#526a88" }}>
+                            Patient ID: {selectedPatient.patientCode} • {selectedPatient.age} yrs • {selectedPatient.gender}
+                          </div>
+                          <div style={{ fontSize: "0.76rem", color: room.peerOnline ? "#15803d" : "#b45309", fontWeight: 700, marginTop: 2 }}>
+                            ● {room.peerOnline ? "Patient is online in chat" : "Waiting for patient in chat"}
+                          </div>
+                        </div>
+                      </div>
+                      <span style={{ background: "#d8f5f1", color: "#0a8d86", borderRadius: 9999, padding: "0.3rem 0.78rem", fontSize: "0.78rem", fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 5 }}>
+                        <MessageSquare size={14} /> Text Chat Consultation
+                      </span>
+                    </div>
+
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "0.65rem", background: "#f8fcff", border: "1px solid #e1edf6", borderRadius: 12, padding: "0.85rem", fontSize: "0.82rem" }}>
+                      <div>
+                        <div style={{ fontSize: "0.72rem", color: "#526a88" }}>Blood Group / Allergies</div>
+                        <strong style={{ color: "#0C2454" }}>
+                          {selectedPatient.bloodGroup || "O+"} •{" "}
+                          {(selectedPatient.allergies || [])[0]?.name || "None"}
+                        </strong>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: "0.72rem", color: "#526a88" }}>Scheduled Slot</div>
+                        <strong style={{ color: "#0C2454" }}>{activeAppt?.timeSlot || "Active"}</strong>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: "0.72rem", color: "#526a88" }}>Consultation Mode</div>
+                        <strong style={{ color: "#0a8d86" }}>Chat Only</strong>
+                      </div>
+                    </div>
+
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem" }}>
+                      <div style={{ fontSize: "0.8rem", color: "#526a88" }}>
+                        Message {selectedPatient.name} in the right Chat drawer. Clinical notes auto-sync to E-Prescriptions.
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <LiveVideoCallStage
+                    room={room}
+                    remoteLabel={`Patient • ${selectedPatient.name}`}
+                    localLabel="You"
+                    remoteFallbackImg="/images/patient-siddhant.jpg"
+                    localFallbackImg={doctorVisual.src}
+                    minHeight={280}
+                    canStartCall={!isSessionEnded}
+                    preferredCallMode={chosenMode}
+                    showChatButton={chosenMode === "chat"}
+                    onOpenChat={() => setRightTab("chat")}
+                    onEndConsultation={() => setConfirmEndModal(true)}
+                    leaveLabel="End Consultation"
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* Right Column: Compact Patient Details Card + Tabbed Notes/Rx Panel */}
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.68rem", minHeight: 0, overflow: "hidden" }}>
+              <div
+                className="vb-card"
+                style={{
+                  padding: "0.68rem 0.9rem",
+                  flexShrink: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "0.65rem",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", minWidth: 0 }}>
+                  <DoctorAvatar id="siddhant" name={selectedPatient.name} size={42} rounded="50%" />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: "0.9rem", color: "#0C2454", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {selectedPatient.name}
+                    </div>
+                    <div style={{ fontSize: "0.73rem", color: "#526a88" }}>
+                      Patient ID: {selectedPatient.patientCode}
+                    </div>
+                  </div>
+                </div>
+                <div style={{ borderLeft: "1px solid #e4eff7", paddingLeft: "0.7rem", fontSize: "0.74rem", flexShrink: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 4, color: "#0C2454", fontWeight: 700 }}>
+                    <Calendar size={12} color="#2563eb" /> {activeAppt?.dateLabel || "Active Session"}
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 4, color: "#526a88", marginTop: 2 }}>
+                    <Clock size={12} color="#0a8d86" /> {activeAppt?.timeSlot || "On Demand"}
+                  </div>
+                </div>
+              </div>
+
+              <TeleconsultRightPanel
+                role="doctor"
+                activeTab={rightTab}
+                onTabChange={setRightTab}
+                showChatTab={chosenMode === "chat"}
                 room={room}
-                remoteLabel={`${selectedPatient.name} (${selectedPatient.patientCode})`}
-                localLabel={currentDoctorName}
-                remoteFallbackImg="/images/patient-siddhant.jpg"
-                localFallbackImg={doctorVisual.src}
-                minHeight={360}
-                canStartCall={!isSessionEnded}
-                splitRatio="1fr 1fr"
+                selfAvatarId={doctorVisual.id}
+                peerAvatarId="siddhant"
+                peerName={selectedPatient.name}
+                isSessionEnded={isSessionEnded}
+                chatText={chatText}
+                onChatTextChange={setChatText}
+                onSendChat={handleSend}
+                savedNotes={activeAppt?.consultationNotes || []}
+                draftNoteText={notes}
+                onDraftNoteChange={(val) => {
+                  setNotes(val);
+                  updateConsultationDraft(selectedPatient.patientCode, {
+                    clinicalNotes: val,
+                    consultationMode:
+                      chosenMode === "chat"
+                        ? "Text/Chat"
+                        : chosenMode === "audio"
+                        ? "Audio"
+                        : "Video",
+                  });
+                }}
+                onSaveNote={activeAppt?._id ? handleSaveNotes : undefined}
+                savingNote={savingNote}
+                noteToast={savedNoteMsg}
+                prescriptions={mergePrescriptionsWithEhr({
+                  fullPrescriptions: patientPrescriptions,
+                  record: selectedPatient,
+                  doctors: doctorCatalog,
+                })}
+                onShowPdf={setPdfRx}
+                onCreatePrescription={handleCreateInlinePrescription}
               />
             </div>
-          )}
-
-          {/* Mode-Specific Panel (Physical Clinic Visit / Video Notes / Live Chat) */}
-          <div className="vb-split-doc-tele">
-            {bookedMode === "physical" ? (
-              <div className="vb-card" style={{ padding: "1.2rem" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", marginBottom: "0.75rem", flexWrap: "wrap" }}>
-                  <h3 style={{ margin: 0, fontSize: "1.05rem", color: "#0C2454", display: "inline-flex", alignItems: "center", gap: 6 }}>
-                    <Building2 size={18} color="#0A7D77" /> In-Person Clinic Consultation
-                  </h3>
-                  <span style={{ fontSize: "0.75rem", fontWeight: 700, background: "#e0f2fe", color: "#0369a1", padding: "0.2rem 0.6rem", borderRadius: 9999 }}>
-                    No Video / Chat Needed
-                  </span>
-                </div>
-
-                {activeAppt && (
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                      gap: "0.65rem",
-                      background: "#f8fbfd",
-                      border: "1px solid #d9e7f3",
-                      borderRadius: 12,
-                      padding: "0.85rem",
-                      marginBottom: "0.95rem",
-                      fontSize: "0.83rem",
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontSize: "0.72rem", color: "#526a88" }}>Appointment #</div>
-                      <strong style={{ color: "#0C2454", display: "inline-flex", alignItems: "center", gap: 4 }}>
-                        <Hash size={13} color="#0A7D77" /> Appt #{activeAppt.appointmentNumber || 1}
-                      </strong>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: "0.72rem", color: "#526a88" }}>Queue Status</div>
-                      <strong style={{ color: activeAppt.isWaitlisted ? "#b45309" : "#15803d" }}>
-                        {activeAppt.isWaitlisted ? `Waitlist #${activeAppt.queuePosition}` : "Queue #1 (Confirmed)"}
-                      </strong>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: "0.72rem", color: "#526a88" }}>Schedule &amp; Reach Time</div>
-                      <strong style={{ color: "#0C2454", display: "inline-flex", alignItems: "center", gap: 4 }}>
-                        <Calendar size={13} color="#0A7D77" /> {activeAppt.dateLabel || activeAppt.dateIso} • {activeAppt.timeSlot}
-                      </strong>
-                      {activeAppt.estimatedReachTime && (
-                        <div style={{ fontSize: "0.74rem", color: "#0b848c", display: "inline-flex", alignItems: "center", gap: 3, marginTop: 2 }}>
-                          <Clock size={12} /> Reach: {activeAppt.estimatedReachTime}
-                        </div>
-                      )}
-                    </div>
-                    <div>
-                      <div style={{ fontSize: "0.72rem", color: "#526a88" }}>Clinic Address</div>
-                      <strong style={{ color: "#0C2454", display: "inline-flex", alignItems: "flex-start", gap: 4 }}>
-                        <MapPin size={13} color="#0A7D77" style={{ marginTop: 2 }} />
-                        <span>{activeAppt.clinicAddress || user?.clinicAddress || "VitaBridge Partner Clinic"}</span>
-                      </strong>
-                    </div>
-                  </div>
-                )}
-
-                <h4 style={{ fontSize: "0.94rem", marginBottom: "0.45rem", color: "#0C2454" }}>
-                  Visit Clinical Notes
-                </h4>
-                <textarea
-                  rows={4}
-                  value={notes}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setNotes(val);
-                    updateConsultationDraft(selectedPatient.patientCode, {
-                      clinicalNotes: val,
-                      consultationMode: "Physical Visit",
-                    });
-                  }}
-                  style={{
-                    width: "100%",
-                    border: "1px solid #d5e3ef",
-                    borderRadius: 10,
-                    padding: "0.75rem",
-                    fontSize: "0.88rem",
-                  }}
-                />
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: "0.6rem", flexWrap: "wrap", gap: "0.5rem" }}>
-                  <button
-                    type="button"
-                    className="vb-btn-primary-rect"
-                    style={{ padding: "0.45rem 0.9rem", fontSize: "0.82rem" }}
-                    disabled={savingNote || !activeAppt?._id}
-                    onClick={handleSaveNotes}
-                  >
-                    <Save size={14} /> {savingNote ? "Saving..." : "Save Note"}
-                  </button>
-                  {savedNoteMsg && (
-                    <span style={{ fontSize: "0.79rem", color: "#15803d", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 4 }}>
-                      <CheckCircle2 size={14} /> {savedNoteMsg}
-                    </span>
-                  )}
-                </div>
-              </div>
-            ) : bookedMode === "video" ? (
-              <div className="vb-card" style={{ padding: "1.15rem" }}>
-                <h3 style={{ fontSize: "1.02rem", marginBottom: "0.55rem" }}>Consultation Clinical Notes</h3>
-                <textarea
-                  rows={5}
-                  value={notes}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setNotes(val);
-                    updateConsultationDraft(selectedPatient.patientCode, {
-                      clinicalNotes: val,
-                      consultationMode: room.callMode === "audio" ? "Audio" : "Video",
-                    });
-                  }}
-                  style={{
-                    width: "100%",
-                    border: "1px solid #d5e3ef",
-                    borderRadius: 10,
-                    padding: "0.75rem",
-                    fontSize: "0.88rem",
-                  }}
-                />
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: "0.6rem", flexWrap: "wrap", gap: "0.5rem" }}>
-                  <button
-                    type="button"
-                    className="vb-btn-primary-rect"
-                    style={{ padding: "0.45rem 0.9rem", fontSize: "0.82rem" }}
-                    disabled={savingNote || !activeAppt?._id}
-                    onClick={handleSaveNotes}
-                  >
-                    <Save size={14} /> {savingNote ? "Saving Notes..." : "Save Notes"}
-                  </button>
-                  {savedNoteMsg && (
-                    <span style={{ fontSize: "0.79rem", color: "#15803d", fontWeight: 600, display: "inline-flex", alignItems: "center", gap: 4 }}>
-                      <CheckCircle2 size={14} /> {savedNoteMsg}
-                    </span>
-                  )}
-                </div>
-
-                {activeAppt?.consultationNotes?.length > 0 && (
-                  <div style={{ marginTop: "0.85rem", borderTop: "1px solid #e6eff6", paddingTop: "0.75rem" }}>
-                    <div style={{ fontSize: "0.8rem", fontWeight: 700, color: "#0C2454", marginBottom: "0.4rem" }}>
-                      Saved Session Notes ({activeAppt.consultationNotes.length}) — click to inspect
-                    </div>
-                    <div style={{ display: "flex", flexDirection: "column", gap: "0.4rem" }}>
-                      {activeAppt.consultationNotes.map((n, idx) => (
-                        <button
-                          key={n._id || idx}
-                          type="button"
-                          onClick={() => setViewingSavedNote(n)}
-                          style={{
-                            textAlign: "left",
-                            border: "1px solid",
-                            borderColor: viewingSavedNote === n ? "#0A7D77" : "#dbe7f2",
-                            background: viewingSavedNote === n ? "#f0fdfa" : "#f8fbfd",
-                            borderRadius: 9,
-                            padding: "0.5rem 0.7rem",
-                            cursor: "pointer",
-                          }}
-                        >
-                          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.74rem", color: "#0b848c", fontWeight: 700 }}>
-                            <span>{n.authorName || n.authorRole} ({n.mode || "Video Call"})</span>
-                            <span>{n.savedAt ? new Date(n.savedAt).toLocaleString() : ""}</span>
-                          </div>
-                          <div style={{ fontSize: "0.82rem", color: "#1e293b", marginTop: 2 }}>
-                            {n.text}
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                    {viewingSavedNote && (
-                      <div style={{ marginTop: "0.6rem", background: "#eef8f7", border: "1px solid #b5ebe5", borderRadius: 10, padding: "0.65rem 0.8rem", fontSize: "0.83rem", color: "#0C2454" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-                          <strong style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                            <FileText size={14} color="#0A7D77" /> Saved Note ({viewingSavedNote.mode || "Video Call"})
-                          </strong>
-                          <button type="button" onClick={() => setNotes(viewingSavedNote.text || "")} style={{ border: "none", background: "transparent", color: "#0A7D77", fontWeight: 700, cursor: "pointer", fontSize: "0.76rem" }}>
-                            Load into Editor
-                          </button>
-                        </div>
-                        <div>{viewingSavedNote.text}</div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="vb-card" style={{ padding: "1.15rem", display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-                <div>
-                  <div className="vb-tabs">
-                    <button
-                      type="button"
-                      className={`vb-tab${chatTab === "chat" ? " active" : ""}`}
-                      onClick={() => setChatTab("chat")}
-                    >
-                      Live Chat
-                    </button>
-                    <button
-                      type="button"
-                      className={`vb-tab${chatTab === "notes" ? " active" : ""}`}
-                      onClick={() => setChatTab("notes")}
-                    >
-                      Notes
-                    </button>
-                  </div>
-
-                  {chatTab === "chat" ? (
-                    <div
-                      className="vb-ehr-scroll"
-                      style={{
-                        display: "flex",
-                        flexDirection: "column",
-                        gap: "0.7rem",
-                        minHeight: 280,
-                        maxHeight: 360,
-                        marginBottom: "0.9rem",
-                      }}
-                    >
-                      {room.messages.length === 0 ? (
-                        <div style={{ color: "#64748b", fontSize: "0.86rem", padding: "1rem 0.25rem" }}>
-                          No messages yet in this chat session. Say hello to start consulting with {selectedPatient.name}.
-                        </div>
-                      ) : (
-                        room.messages.map((m, idx) => {
-                          const isMine = m.senderRole === "doctor";
-                          return (
-                            <div
-                              key={m._id || idx}
-                              style={{
-                                display: "flex",
-                                justifyContent: isMine ? "flex-end" : "flex-start",
-                                alignItems: "flex-end",
-                                gap: "0.5rem",
-                              }}
-                            >
-                              {!isMine && <DoctorAvatar id="siddhant" size={30} rounded="50%" />}
-                              <div
-                                style={{
-                                  background: isMine ? "#dff6f7" : "#f1f6fb",
-                                  padding: "0.55rem 0.85rem",
-                                  borderRadius: 12,
-                                  maxWidth: "72%",
-                                  fontSize: "0.88rem",
-                                }}
-                              >
-                                {!isMine && (
-                                  <div style={{ fontWeight: 700, fontSize: "0.75rem", color: "#0C2454", marginBottom: 2 }}>
-                                    {m.senderName || selectedPatient.name}
-                                  </div>
-                                )}
-                                <div>{m.text}</div>
-                              </div>
-                              {isMine && <DoctorAvatar id={doctorVisual.id} size={30} rounded="50%" />}
-                              <span style={{ fontSize: "0.72rem", color: "#64748b" }}>{m.timeLabel || ""}</span>
-                            </div>
-                          );
-                        })
-                      )}
-                      {room.typingUser && (
-                        <div style={{ fontSize: "0.78rem", color: "#0a8d86", fontStyle: "italic" }}>
-                          {room.typingUser} is typing...
-                        </div>
-                      )}
-                      <div ref={chatEndRef} />
-                    </div>
-                  ) : (
-                    <div>
-                      <textarea
-                        rows={7}
-                        value={notes}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setNotes(val);
-                          updateConsultationDraft(selectedPatient.patientCode, {
-                            clinicalNotes: val,
-                            consultationMode: "Text/Chat",
-                          });
-                        }}
-                        style={{
-                          width: "100%",
-                          border: "1px solid #d5e3ef",
-                          borderRadius: 10,
-                          padding: "0.75rem",
-                          marginBottom: "0.55rem",
-                          fontSize: "0.88rem",
-                        }}
-                      />
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", marginBottom: "0.6rem", flexWrap: "wrap" }}>
-                        <button
-                          type="button"
-                          className="vb-btn-primary-rect"
-                          style={{ padding: "0.42rem 0.85rem", fontSize: "0.82rem" }}
-                          disabled={savingNote || !activeAppt?._id}
-                          onClick={handleSaveNotes}
-                        >
-                          <Save size={14} /> {savingNote ? "Saving..." : "Save Notes"}
-                        </button>
-                        {savedNoteMsg && (
-                          <span style={{ fontSize: "0.78rem", color: "#15803d", fontWeight: 600 }}>
-                            {savedNoteMsg}
-                          </span>
-                        )}
-                      </div>
-                      {activeAppt?.consultationNotes?.length > 0 && (
-                        <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
-                          {activeAppt.consultationNotes.map((n, idx) => (
-                            <button
-                              key={n._id || idx}
-                              type="button"
-                              onClick={() => setViewingSavedNote(n)}
-                              style={{
-                                textAlign: "left",
-                                border: "1px solid #dbe7f2",
-                                background: "#f8fbfd",
-                                borderRadius: 8,
-                                padding: "0.45rem 0.65rem",
-                                cursor: "pointer",
-                                fontSize: "0.8rem",
-                              }}
-                            >
-                              <strong style={{ color: "#0b848c" }}>{n.authorName || n.authorRole}: </strong>
-                              <span>{n.text}</span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {chatTab === "chat" && (
-                  <form onSubmit={handleSend} style={{ display: "flex", gap: "0.6rem" }}>
-                    <input
-                      type="text"
-                      disabled={isSessionEnded}
-                      placeholder={
-                        isSessionEnded
-                          ? "Consultation completed — chat session closed"
-                          : `Message ${selectedPatient.name}...`
-                      }
-                      value={chatText}
-                      onChange={(e) => {
-                        setChatText(e.target.value);
-                        room.notifyTyping();
-                      }}
-                      style={{
-                        flex: 1,
-                        border: "1px solid #d5e3ef",
-                        borderRadius: 10,
-                        padding: "0.6rem 0.85rem",
-                        fontSize: "0.9rem",
-                      }}
-                    />
-                    <button
-                      type="submit"
-                      disabled={isSessionEnded}
-                      className="vb-btn-primary-rect"
-                      style={{ padding: "0.6rem 1rem", opacity: isSessionEnded ? 0.5 : 1 }}
-                    >
-                      <Send size={16} />
-                    </button>
-                  </form>
-                )}
-              </div>
-            )}
-
-            <div className="vb-card" style={{ padding: "1.25rem", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: "0.85rem" }}>
-              <div>
-                <h3 style={{ fontSize: "1.05rem", marginBottom: "0.35rem" }}>Session Actions</h3>
-                <p style={{ fontSize: "0.84rem", color: "#526a88" }}>
-                  Notes sync directly to E-Prescriptions for {selectedPatient.name}.
-                </p>
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
-                {activeAppt && !isSessionEnded && ["Confirmed", "Pending"].includes(activeAppt.status) && (
-                  <button
-                    type="button"
-                    disabled={endBusy}
-                    onClick={() => setConfirmEndModal(true)}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: 7,
-                      padding: "0.6rem 0.9rem",
-                      borderRadius: 10,
-                      border: "1px solid #fecaca",
-                      background: "#fef2f2",
-                      color: "#b91c1c",
-                      fontWeight: 700,
-                      fontSize: "0.86rem",
-                      cursor: "pointer",
-                    }}
-                  >
-                    <PhoneOff size={15} /> {endBusy ? "Ending Session..." : "Meeting Over · End Consultation"}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="vb-btn-outline-rect"
-                  style={{ justifyContent: "center" }}
-                  onClick={() => navigate("/doctor/consultations")}
-                >
-                  <ClipboardList size={16} /> Open Consultations &amp; EHR
-                </button>
-                <button
-                  type="button"
-                  className="vb-btn-primary-rect"
-                  style={{ justifyContent: "center" }}
-                  onClick={() =>
-                    navigate("/doctor/e-prescriptions", {
-                      state: {
-                        patient: selectedPatient,
-                        diagnosis: getConsultationDraft(selectedPatient.patientCode).diagnosis,
-                        clinicalNotes: notes,
-                        consultationMode:
-                          bookedMode === "physical"
-                            ? "Physical Visit"
-                            : bookedMode === "chat"
-                            ? "Text/Chat"
-                            : room.callMode === "audio"
-                            ? "Audio"
-                            : "Video",
-                      },
-                    })
-                  }
-                >
-                  <FilePlus2 size={16} /> Generate e-Prescription
-                </button>
-              </div>
-            </div>
           </div>
-        </>
+        </div>
       )}
 
       {confirmEndModal && activeAppt && (
@@ -834,6 +860,8 @@ export function DoctorTelemedicinePage() {
           </div>
         </div>
       )}
+
+      <PrescriptionPdfModal prescription={pdfRx} onClose={() => setPdfRx(null)} />
     </PortalLayout>
   );
 }
