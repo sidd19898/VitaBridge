@@ -49,6 +49,25 @@ const DEFAULT_PROFILE = {
   },
 };
 
+function formatDobWithAge(rawDob, fallback) {
+  if (!rawDob) return fallback;
+  const cleaned = String(rawDob).replace(/\s*\(\d+\s*years?\)\s*$/i, "").trim();
+  const parsed = new Date(cleaned);
+  if (Number.isNaN(parsed.getTime())) return String(rawDob);
+  const now = new Date();
+  let age = now.getFullYear() - parsed.getFullYear();
+  const mDiff = now.getMonth() - parsed.getMonth();
+  if (mDiff < 0 || (mDiff === 0 && now.getDate() < parsed.getDate())) {
+    age -= 1;
+  }
+  const dateLabel = parsed.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+  return age > 0 && age < 130 ? `${dateLabel} (${age} years)` : dateLabel;
+}
+
 export function PatientProfilePage({ defaultTab = "personal" }) {
   const { user, updateUser } = useAuth();
   const patientCode = user?.patientCode || "P00128";
@@ -87,13 +106,7 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
       .then((res) => {
         if (!res.data) return;
         const raw = res.data;
-        const formattedDob = raw.dateOfBirth
-          ? new Date(raw.dateOfBirth).toLocaleDateString("en-US", {
-              month: "short",
-              day: "numeric",
-              year: "numeric",
-            }) + " (24 years)"
-          : DEFAULT_PROFILE.dateOfBirth;
+        const formattedDob = formatDobWithAge(raw.dateOfBirth, DEFAULT_PROFILE.dateOfBirth);
         const formattedAddr =
           raw.addressDisplay ||
           (typeof raw.address === "string"
@@ -172,13 +185,7 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
   }
 
   function normalizePatientResponse(raw, fallback) {
-    const formattedDob = raw.dateOfBirth
-      ? new Date(raw.dateOfBirth).toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-        }) + " (24 years)"
-      : fallback.dateOfBirth;
+    const formattedDob = formatDobWithAge(raw.dateOfBirth, fallback.dateOfBirth);
     const formattedAddr =
       raw.addressDisplay ||
       (typeof raw.address === "string"
@@ -401,88 +408,93 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
       )}
 
       {/* Main Two-Column Grid */}
-      <div className="vb-profile-layout" style={{ flex: 1, minHeight: 0, overflow: "hidden", alignItems: "stretch" }}>
+      <div className="vb-profile-layout" style={{ minHeight: 0, maxHeight: "100%", alignItems: "start" }}>
         {/* Left Profile Summary Card */}
         <div
           className="vb-card"
           style={{
-            padding: "1.1rem 1rem",
+            padding: "1.45rem 1.15rem 1.25rem",
             textAlign: "center",
             borderRadius: 18,
             display: "flex",
             flexDirection: "column",
-            justifyContent: "space-between",
+            gap: "1.15rem",
           }}
         >
-          <div style={{ position: "relative", width: 104, height: 104, margin: "0 auto 0.65rem" }}>
-            <img
-              src={avatarUrl}
-              alt={profile.name}
-              style={{
-                width: 104,
-                height: 104,
-                borderRadius: "50%",
-                objectFit: "cover",
-                objectPosition: "top center",
-                border: "4px solid #ffffff",
-                boxShadow: "0 8px 24px rgba(12, 36, 84, 0.12)",
-              }}
-            />
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              style={{ display: "none" }}
-              onChange={handleAvatarSelect}
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              aria-label="Upload profile photo"
-              style={{
-                position: "absolute",
-                right: 4,
-                bottom: 4,
-                width: 36,
-                height: 36,
-                borderRadius: "50%",
-                border: "1px solid #d5e3ef",
-                background: "#ffffff",
-                color: "#0C2454",
-                display: "grid",
-                placeItems: "center",
-                cursor: "pointer",
-                boxShadow: "0 3px 10px rgba(12,36,84,0.14)",
-              }}
-            >
-              <Camera size={17} />
-            </button>
+          <div>
+            <div style={{ position: "relative", width: 128, height: 128, margin: "0 auto 0.85rem" }}>
+              <img
+                src={avatarUrl}
+                alt={profile.name}
+                style={{
+                  width: 128,
+                  height: 128,
+                  borderRadius: "50%",
+                  objectFit: "cover",
+                  objectPosition: "top center",
+                  border: "4px solid #ffffff",
+                  boxShadow: "0 8px 24px rgba(12, 36, 84, 0.12)",
+                }}
+              />
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                style={{ display: "none" }}
+                onChange={handleAvatarSelect}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                aria-label="Upload profile photo"
+                style={{
+                  position: "absolute",
+                  right: 4,
+                  bottom: 4,
+                  width: 36,
+                  height: 36,
+                  borderRadius: "50%",
+                  border: "1px solid #d5e3ef",
+                  background: "#ffffff",
+                  color: "#0C2454",
+                  display: "grid",
+                  placeItems: "center",
+                  cursor: "pointer",
+                  boxShadow: "0 3px 10px rgba(12,36,84,0.14)",
+                }}
+              >
+                <Camera size={17} />
+              </button>
+            </div>
+
+            <h2 style={{ fontSize: "1.25rem", fontWeight: 800, marginBottom: "0.45rem" }}>
+              {profile.name}
+            </h2>
+
+            <div>
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.4rem",
+                  background: "#dcf3f4",
+                  color: "#0b7b84",
+                  fontWeight: 700,
+                  fontSize: "0.84rem",
+                  padding: "0.3rem 0.95rem",
+                  borderRadius: 9999,
+                }}
+              >
+                <User size={14} /> Patient
+              </span>
+              <div style={{ fontSize: "0.78rem", color: "#526a88", fontWeight: 600, marginTop: "0.4rem" }}>
+                Patient ID: {profile.patientCode}
+              </div>
+            </div>
           </div>
 
-          <h2 style={{ fontSize: "1.25rem", fontWeight: 800, marginBottom: "0.5rem" }}>
-            {profile.name}
-          </h2>
-
-          <div style={{ marginBottom: "1.35rem" }}>
-            <span
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "0.4rem",
-                background: "#dcf3f4",
-                color: "#0b7b84",
-                fontWeight: 700,
-                fontSize: "0.84rem",
-                padding: "0.32rem 0.95rem",
-                borderRadius: 9999,
-              }}
-            >
-              <User size={14} /> Patient
-            </span>
-          </div>
-
-          <div style={{ textAlign: "left", marginBottom: "1.25rem" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.84rem", marginBottom: "0.45rem" }}>
+          <div style={{ textAlign: "left" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.84rem", marginBottom: "0.4rem" }}>
               <span style={{ color: "#274166", fontWeight: 500 }}>Profile Completeness</span>
               <strong style={{ color: "#0C2454" }}>{completeness}%</strong>
             </div>
@@ -496,25 +508,6 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
                 }}
               />
             </div>
-          </div>
-
-          <div
-            style={{
-              background: "#e9f7f6",
-              border: "1px solid #cdebe8",
-              borderRadius: 14,
-              padding: "0.8rem 0.85rem",
-              display: "flex",
-              alignItems: "center",
-              gap: "0.6rem",
-              textAlign: "left",
-              fontSize: "0.79rem",
-              color: "#1e3a6e",
-              lineHeight: 1.35,
-            }}
-          >
-            <ShieldCheck size={20} color="#0b848c" style={{ flexShrink: 0 }} />
-            <span>Your data is secure with end-to-end encryption.</span>
           </div>
         </div>
 
@@ -558,7 +551,7 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
 
           {/* Tab 1: Personal Info */}
           {activeTab === "personal" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", flex: 1, minHeight: 0, overflow: "hidden" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", flex: 1, minHeight: 0, overflowY: editingPersonal || editingEmergency ? "auto" : "hidden" }}>
               {/* Personal Information Card */}
               <div className="vb-card" style={{ padding: "0.9rem 1.15rem" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.65rem" }}>
@@ -679,7 +672,7 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
                       <User size={18} color="#2b557d" style={{ marginTop: 2 }} />
                       <div>
                         <div style={{ fontWeight: 700, fontSize: "0.9rem", color: "#0C2454" }}>Gender</div>
-                        <div style={{ fontSize: "0.92rem", color: "#274166", marginTop: 2 }}>• {profile.gender}</div>
+                        <div style={{ fontSize: "0.92rem", color: "#274166", marginTop: 2 }}>{profile.gender}</div>
                       </div>
                     </div>
 
@@ -687,7 +680,7 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
                       <MapPin size={18} color="#2b557d" style={{ marginTop: 2, flexShrink: 0 }} />
                       <div>
                         <div style={{ fontWeight: 700, fontSize: "0.9rem", color: "#0C2454" }}>Address</div>
-                        <div style={{ fontSize: "0.92rem", color: "#274166", marginTop: 2 }}>• {profile.address}</div>
+                        <div style={{ fontSize: "0.92rem", color: "#274166", marginTop: 2 }}>{profile.address}</div>
                       </div>
                     </div>
                   </div>
@@ -763,7 +756,9 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
                       </div>
                       <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
                         <MapPin size={18} color="#2b557d" />
-                        <span>{profile.emergencyContact?.address || "—"}</span>
+                        <span style={{ color: profile.emergencyContact?.address ? "#274166" : "#64748b" }}>
+                          {profile.emergencyContact?.address || "No address added"}
+                        </span>
                       </div>
                     </div>
                   )}

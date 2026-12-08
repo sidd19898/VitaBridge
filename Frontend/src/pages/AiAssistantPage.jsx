@@ -3,7 +3,6 @@ import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
   Sparkles,
-  Lock,
   Stethoscope,
   FileText,
   Upload,
@@ -66,7 +65,6 @@ export function AiAssistantPage() {
   const [thread, setThread] = useState(INITIAL_THREAD);
   const [mainTab, setMainTab] = useState("chat");
   const [toolTab, setToolTab] = useState("symptom");
-  const [chatPage, setChatPage] = useState(1);
   const [docPage, setDocPage] = useState(1);
   const [input, setInput] = useState("");
   const [symptomInput, setSymptomInput] = useState("");
@@ -105,17 +103,12 @@ export function AiAssistantPage() {
   const bestDoctorsRef = useRef(null);
   const fileInputRef = useRef(null);
 
-  const AI_PER_PAGE = 2;
-  const totalChatPages = Math.max(1, Math.ceil(thread.length / AI_PER_PAGE));
-  const safeChatPage = Math.min(chatPage, totalChatPages);
-  const pagedThread = thread.slice(
-    (safeChatPage - 1) * AI_PER_PAGE,
-    safeChatPage * AI_PER_PAGE
-  );
-
   useEffect(() => {
-    setChatPage(Math.max(1, Math.ceil(thread.length / AI_PER_PAGE)));
-  }, [thread.length]);
+    const el = chatBoxRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [thread.length, loading]);
 
   async function findBestDoctors(issueText = issueQuery, spec = specialtyFilter, switchToTab = false) {
     setRecLoading(true);
@@ -254,13 +247,6 @@ export function AiAssistantPage() {
             <p className="vb-page-subtitle">
               Free AI medical triage, report summarization, and best-doctor matching by qualification &amp; reviews.
             </p>
-          </div>
-        </div>
-        <div className="vb-security-pill">
-          <Lock size={17} color="#0b848c" />
-          <div>
-            <div>Your data is secure with</div>
-            <strong>end-to-end encryption.</strong>
           </div>
         </div>
       </div>
@@ -444,8 +430,8 @@ export function AiAssistantPage() {
               </button>
             </form>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
-              {quickPrompts.slice(0, 6).map((q) => (
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem", flex: 1, minHeight: 0, overflowY: "auto", paddingRight: "0.2rem" }}>
+              {quickPrompts.map((q) => (
                 <button
                   key={q}
                   type="button"
@@ -518,27 +504,6 @@ export function AiAssistantPage() {
                 </div>
               </div>
               <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
-                {totalChatPages > 1 && (
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.3rem", fontSize: "0.76rem", color: "#3d5575", fontWeight: 600 }}>
-                    <button
-                      type="button"
-                      disabled={safeChatPage <= 1}
-                      onClick={() => setChatPage((p) => Math.max(1, p - 1))}
-                      style={{ border: "1px solid #d5e3ef", background: "#fff", borderRadius: 7, padding: "0.2rem 0.5rem", cursor: safeChatPage <= 1 ? "not-allowed" : "pointer" }}
-                    >
-                      Earlier
-                    </button>
-                    <span>{safeChatPage}/{totalChatPages}</span>
-                    <button
-                      type="button"
-                      disabled={safeChatPage >= totalChatPages}
-                      onClick={() => setChatPage((p) => Math.min(totalChatPages, p + 1))}
-                      style={{ border: "1px solid #d5e3ef", background: "#fff", borderRadius: 7, padding: "0.2rem 0.5rem", cursor: safeChatPage >= totalChatPages ? "not-allowed" : "pointer" }}
-                    >
-                      Newer
-                    </button>
-                  </div>
-                )}
                 <button
                   type="button"
                   className="vb-btn-outline-rect"
@@ -555,9 +520,18 @@ export function AiAssistantPage() {
 
             <div
               ref={chatBoxRef}
-              style={{ display: "flex", flexDirection: "column", gap: "0.75rem", flex: 1, minHeight: 0, overflow: "hidden" }}
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: "0.75rem",
+                flex: 1,
+                minHeight: 0,
+                overflowY: "auto",
+                overflowX: "hidden",
+                paddingRight: "0.35rem",
+              }}
             >
-              {pagedThread.map((msg, idx) =>
+              {thread.map((msg, idx) =>
                 msg.sender === "user" ? (
                   <motion.div
                     key={idx}

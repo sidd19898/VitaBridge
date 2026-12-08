@@ -397,125 +397,128 @@ export function DoctorProfilePage({ defaultTab = "personal" }) {
       )}
 
       {/* Main Two-Column Grid */}
-      <div className="vb-profile-layout" style={{ flex: 1, minHeight: 0, overflow: "hidden", alignItems: "stretch" }}>
+      <div className="vb-profile-layout" style={{ minHeight: 0, maxHeight: "100%", alignItems: "start" }}>
         {/* Left Profile Card */}
-        <div className="vb-card" style={{ padding: "1.05rem 1rem", textAlign: "center", borderRadius: 18, display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
-          <div style={{ position: "relative", width: 100, height: 100, margin: "0 auto 0.6rem" }}>
-            <img
-              src={avatarUrl}
-              alt={profile.name}
-              style={{
-                width: 100,
-                height: 100,
-                borderRadius: "50%",
-                objectFit: "cover",
-                objectPosition: "top center",
-                border: "4px solid #ffffff",
-                boxShadow: "0 8px 24px rgba(12, 36, 84, 0.12)",
-              }}
-            />
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              style={{ display: "none" }}
-              onChange={handleAvatarSelect}
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              aria-label="Upload doctor photo"
-              style={{
-                position: "absolute",
-                right: 4,
-                bottom: 4,
-                width: 36,
-                height: 36,
-                borderRadius: "50%",
-                border: "1px solid #d5e3ef",
-                background: "#ffffff",
-                color: "#0C2454",
-                display: "grid",
-                placeItems: "center",
-                cursor: "pointer",
-                boxShadow: "0 3px 10px rgba(12,36,84,0.14)",
-              }}
-            >
-              <Camera size={17} />
-            </button>
-          </div>
+        <div className="vb-card" style={{ padding: "1.45rem 1.15rem 1.25rem", textAlign: "center", borderRadius: 18, display: "flex", flexDirection: "column", gap: "1.1rem" }}>
+          <div>
+            <div style={{ position: "relative", width: 124, height: 124, margin: "0 auto 0.85rem" }}>
+              <img
+                src={avatarUrl}
+                alt={profile.name}
+                style={{
+                  width: 124,
+                  height: 124,
+                  borderRadius: "50%",
+                  objectFit: "cover",
+                  objectPosition: "top center",
+                  border: "4px solid #ffffff",
+                  boxShadow: "0 8px 24px rgba(12, 36, 84, 0.12)",
+                }}
+              />
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                style={{ display: "none" }}
+                onChange={handleAvatarSelect}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                aria-label="Upload doctor photo"
+                style={{
+                  position: "absolute",
+                  right: 4,
+                  bottom: 4,
+                  width: 36,
+                  height: 36,
+                  borderRadius: "50%",
+                  border: "1px solid #d5e3ef",
+                  background: "#ffffff",
+                  color: "#0C2454",
+                  display: "grid",
+                  placeItems: "center",
+                  cursor: "pointer",
+                  boxShadow: "0 3px 10px rgba(12,36,84,0.14)",
+                }}
+              >
+                <Camera size={17} />
+              </button>
+            </div>
 
-          <h2 style={{ fontSize: "1.22rem", fontWeight: 800, marginBottom: "0.45rem" }}>
-            {profile.name}
-          </h2>
+            <h2 style={{ fontSize: "1.22rem", fontWeight: 800, marginBottom: "0.45rem" }}>
+              {profile.name}
+            </h2>
 
-          <div style={{ marginBottom: "0.65rem" }}>
-            <span
+            <div style={{ marginBottom: "0.55rem" }}>
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "0.4rem",
+                  background: "#dcf3f4",
+                  color: "#0b7b84",
+                  fontWeight: 700,
+                  fontSize: "0.84rem",
+                  padding: "0.3rem 0.95rem",
+                  borderRadius: 9999,
+                }}
+              >
+                <Stethoscope size={14} /> Doctor
+              </span>
+            </div>
+
+            <div
               style={{
                 display: "inline-flex",
                 alignItems: "center",
-                gap: "0.4rem",
-                background: "#dcf3f4",
-                color: "#0b7b84",
-                fontWeight: 700,
+                gap: "0.35rem",
                 fontSize: "0.84rem",
-                padding: "0.32rem 0.95rem",
-                borderRadius: 9999,
+                color: "#3d5575",
               }}
             >
-              <Stethoscope size={14} /> Doctor
-            </span>
-          </div>
-
-          <div
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "0.35rem",
-              fontSize: "0.84rem",
-              color: "#3d5575",
-              marginBottom: "1.15rem",
-            }}
-          >
-            <Star size={14} fill="#f59e0b" color="#f59e0b" />
-            <strong>{profile.rating}</strong>
-            <span>({profile.reviewsLabel})</span>
-          </div>
-
-          <div style={{ textAlign: "left", marginBottom: "1.2rem" }}>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.84rem", marginBottom: "0.45rem" }}>
-              <span style={{ color: "#274166", fontWeight: 500 }}>Profile Completeness</span>
-              <strong style={{ color: "#0C2454" }}>{completeness}%</strong>
-            </div>
-            <div style={{ height: 9, borderRadius: 9999, background: "#e5eff7", overflow: "hidden" }}>
-              <div
-                style={{
-                  width: `${completeness}%`,
-                  height: "100%",
-                  borderRadius: 9999,
-                  background: "linear-gradient(90deg, #0b848c 0%, #16b3ac 100%)",
-                }}
-              />
+              <Star size={14} fill="#f59e0b" color="#f59e0b" />
+              <strong>{profile.rating}</strong>
+              <span>({profile.reviewsLabel})</span>
             </div>
           </div>
 
-          <div
-            style={{
-              background: "#e9f7f6",
-              border: "1px solid #cdebe8",
-              borderRadius: 14,
-              padding: "0.8rem 0.85rem",
-              display: "flex",
-              alignItems: "center",
-              gap: "0.6rem",
-              textAlign: "left",
-              fontSize: "0.79rem",
-              color: "#1e3a6e",
-              lineHeight: 1.35,
-            }}
-          >
-            <ShieldCheck size={20} color="#0b848c" style={{ flexShrink: 0 }} />
-            <span>Verified clinician · Role-based EHR access enabled.</span>
+          <div>
+            <div style={{ textAlign: "left", marginBottom: "0.9rem" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.84rem", marginBottom: "0.4rem" }}>
+                <span style={{ color: "#274166", fontWeight: 500 }}>Profile Completeness</span>
+                <strong style={{ color: "#0C2454" }}>{completeness}%</strong>
+              </div>
+              <div style={{ height: 9, borderRadius: 9999, background: "#e5eff7", overflow: "hidden" }}>
+                <div
+                  style={{
+                    width: `${completeness}%`,
+                    height: "100%",
+                    borderRadius: 9999,
+                    background: "linear-gradient(90deg, #0b848c 0%, #16b3ac 100%)",
+                  }}
+                />
+              </div>
+            </div>
+
+            <div
+              style={{
+                background: "#e9f7f6",
+                border: "1px solid #cdebe8",
+                borderRadius: 14,
+                padding: "0.78rem 0.85rem",
+                display: "flex",
+                alignItems: "center",
+                gap: "0.6rem",
+                textAlign: "left",
+                fontSize: "0.78rem",
+                color: "#1e3a6e",
+                lineHeight: 1.35,
+              }}
+            >
+              <ShieldCheck size={20} color="#0b848c" style={{ flexShrink: 0 }} />
+              <span>Verified clinician · Role-based EHR access enabled.</span>
+            </div>
           </div>
         </div>
 
