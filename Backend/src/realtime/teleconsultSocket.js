@@ -164,6 +164,23 @@ export function attachTeleconsultSocket(httpServer) {
       });
     });
 
+    socket.on("relay-video-frame", ({ roomId, frame }) => {
+      if (!roomId || typeof frame !== "string" || frame.length > 260000) return;
+      socket.to(roomId).volatile.emit("relay-video-frame", {
+        role: socket.data.role || "participant",
+        frame,
+      });
+    });
+
+    socket.on("relay-audio-chunk", ({ roomId, chunk, sampleRate }) => {
+      if (!roomId || typeof chunk !== "string" || chunk.length > 65000) return;
+      socket.to(roomId).volatile.emit("relay-audio-chunk", {
+        role: socket.data.role || "participant",
+        chunk,
+        sampleRate: Number(sampleRate) || 16000,
+      });
+    });
+
     socket.on("call-reject", ({ roomId }) => {
       if (!roomId) return;
       activeCallsByRoom.delete(roomId);

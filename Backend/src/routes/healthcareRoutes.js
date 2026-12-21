@@ -29,6 +29,7 @@ import {
   recommendDoctorsByAi,
   getTeleconsultMessages,
   createTeleconsultMessage,
+  getTeleconsultIceServers,
 } from "../controllers/healthcareController.js";
 
 const router = Router();
@@ -55,5 +56,6 @@ router.route("/prescriptions/:id").patch(updatePrescription).delete(deletePrescr
 router.post("/ai/chat", aiAssistantChat);
 router.post("/ai/recommend-doctors", recommendDoctorsByAi);
 router.route("/teleconsult/messages").get(getTeleconsultMessages).post(createTeleconsultMessage);
+router.get("/teleconsult/ice-servers", getTeleconsultIceServers);
 
 export default router;

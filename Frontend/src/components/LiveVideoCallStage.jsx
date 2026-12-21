@@ -54,6 +54,8 @@ export function LiveVideoCallStage({
     hasLocalVideo,
     hasRemoteVideo,
     remoteCameraOff,
+    relayActive,
+    remoteRelayFrame,
     mediaNotice,
     callSeconds,
     localVideoRef,
@@ -86,17 +88,22 @@ export function LiveVideoCallStage({
     }
   }, [hasLocalVideo, cameraOff]);
 
-  const isCallActive = callState === "connected" || callState === "calling";
+  const isCallActive =
+    callState === "connected" || callState === "calling" || callState === "connecting";
   const isAudioCall = callState !== "idle" ? callMode === "audio" : preferredCallMode === "audio";
-  const showLiveRemoteVideo = Boolean(
+  const showWebRtcRemoteVideo = Boolean(
     hasRemoteVideo && remoteFrameReady && !remoteCameraOff && !isAudioCall
   );
+  const showRelayRemoteVideo = Boolean(
+    remoteRelayFrame && !showWebRtcRemoteVideo && !remoteCameraOff && !isAudioCall
+  );
+  const showLiveRemoteVideo = showWebRtcRemoteVideo || showRelayRemoteVideo;
   const showLiveLocalVideo = Boolean(hasLocalVideo && localFrameReady && !cameraOff);
 
   const statusDotColor =
     callState === "connected"
       ? "#22c55e"
-      : callState === "calling" || callState === "incoming"
+      : callState === "calling" || callState === "incoming" || callState === "connecting"
       ? "#f59e0b"
       : peerOnline
       ? "#22c55e"
@@ -105,7 +112,9 @@ export function LiveVideoCallStage({
   const topPillText = !socketConnected
     ? `Connecting • ${remoteLabel}`
     : callState === "connected"
-    ? `Live • ${remoteLabel} (${formatCallDuration(callSeconds)})`
+    ? `${relayActive ? "Live Relay" : "Live"} • ${remoteLabel} (${formatCallDuration(callSeconds)})`
+    : callState === "connecting"
+    ? `Connecting media • ${remoteLabel}...`
     : callState === "calling"
     ? `Calling ${remoteLabel}...`
     : callState === "incoming"
@@ -221,11 +230,25 @@ export function LiveVideoCallStage({
             width: "100%",
             height: "100%",
             objectFit: "cover",
-            opacity: showLiveRemoteVideo ? 1 : 0,
+            opacity: showWebRtcRemoteVideo ? 1 : 0,
             transition: "opacity 0.2s ease",
             zIndex: 2,
           }}
         />
+        {showRelayRemoteVideo && (
+          <img
+            src={remoteRelayFrame}
+            alt={`${remoteLabel} live camera`}
+            style={{
+              position: "absolute",
+              inset: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              zIndex: 2,
+            }}
+          />
+        )}
         {!showLiveRemoteVideo && (isAudioCall || isCallActive) && (
           <div
             style={{
@@ -259,6 +282,8 @@ export function LiveVideoCallStage({
                     : "Audio Consultation Mode"
                   : remoteCameraOff
                   ? `${remoteLabel}'s camera is off / audio connected`
+                  : callState === "connecting"
+                  ? `Establishing camera link with ${remoteLabel}...`
                   : callState === "connected"
                   ? `Waiting for ${remoteLabel}'s video...`
                   : `Calling ${remoteLabel}...`}
@@ -618,6 +643,7 @@ export function LiveVideoCallStage({
             icon: muted ? <MicOff size={16} /> : <Mic size={16} />,
             label: muted ? "Unmute" : "Mute",
             activeBg: muted ? "#dc2626" : "rgba(255,255,255,0.22)",
+            disabled: !canStartCall && !isCallActive,
             onClick: toggleMute,
           })}
           {renderDockButton({
@@ -631,13 +657,21 @@ export function LiveVideoCallStage({
                 ? "Start Video"
                 : "Stop Video",
             activeBg: cameraOff ? "#dc2626" : "rgba(255,255,255,0.22)",
-            onClick: toggleCamera,
+            disabled: !canStartCall && callState === "idle",
+            onClick: () => {
+              if (!canStartCall && callState === "idle") return;
+              toggleCamera();
+            },
           })}
           {renderDockButton({
             icon: <MonitorUp size={16} />,
             label: screenSharing ? "Stop Share" : "Share Screen",
             activeBg: screenSharing ? "#0a8d86" : "rgba(255,255,255,0.22)",
-            onClick: toggleScreenShare,
+            disabled: !canStartCall && callState === "idle",
+            onClick: () => {
+              if (!canStartCall && callState === "idle") return;
+              toggleScreenShare();
+            },
           })}
           {showChatButton &&
             renderDockButton({

@@ -1895,3 +1895,52 @@ export async function createTeleconsultMessage(req, res, next) {
     next(error);
   }
 }
+
+// Returns STUN/TURN ICE server configuration (optionally fetching ephemeral TURN credentials from env).
+export async function getTeleconsultIceServers(_req, res) {
+  const iceServers = [
+    {
+      urls: [
+        "stun:stun.l.google.com:19302",
+        "stun:stun1.l.google.com:19302",
+        "stun:stun.cloudflare.com:3478",
+      ],
+    },
+  ];
+
+  const turnUrls = (process.env.TURN_URLS || process.env.TURN_URL || "")
+    .split(",")
+    .map((u) => u.trim())
+    .filter(Boolean);
+  if (turnUrls.length > 0) {
+    iceServers.push({
+      urls: turnUrls,
+      username: process.env.TURN_USERNAME || undefined,
+      credential: process.env.TURN_CREDENTIAL || undefined,
+    });
+  }
+
+  const meteredApp = process.env.METERED_APP_NAME?.trim();
+  const meteredKey = process.env.METERED_API_KEY?.trim();
+  if (meteredApp && meteredKey) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      const response = await fetch(
+        `https://${encodeURIComponent(meteredApp)}.metered.live/api/v1/turn/credentials?apiKey=${encodeURIComponent(meteredKey)}`,
+        { signal: controller.signal }
+      );
+      clearTimeout(timer);
+      if (response.ok) {
+        const dynamicServers = await response.json();
+        if (Array.isArray(dynamicServers) && dynamicServers.length > 0) {
+          return res.json({ success: true, data: dynamicServers });
+        }
+      }
+    } catch {
+      // Fall back to configured/default ICE servers
+    }
+  }
+
+  res.json({ success: true, data: iceServers });
+}

@@ -174,4 +174,5 @@ export const api = {
     request(`/teleconsult/messages?roomId=${encodeURIComponent(roomId)}`),
   sendTeleconsultMessage: (payload) =>
     request("/teleconsult/messages", { method: "POST", body: JSON.stringify(payload) }),
+  getTeleconsultIceServers: () => request("/teleconsult/ice-servers"),
 };

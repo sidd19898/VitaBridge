@@ -82,6 +82,7 @@ export function TelemedicinePage() {
   const [patientRecord, setPatientRecord] = useState(null);
   const [patientPrescriptions, setPatientPrescriptions] = useState([]);
   const [hasJoined, setHasJoined] = useState(false);
+  const [userClickedJoin, setUserClickedJoin] = useState(false);
   const [chosenMode, setChosenMode] = useState("video"); // locked from booked appointment
   const [activeTab, setActiveTab] = useState("chat"); // "chat" | "notes" | "prescription"
   const [chatText, setChatText] = useState("");
@@ -183,6 +184,7 @@ export function TelemedicinePage() {
     userName: user?.name || "Siddhant Angane",
     role: "patient",
     initialMode: chosenMode === "chat" ? "chat" : "video",
+    autoAnswer: userClickedJoin && selectedDoctorAppt?.status !== "Completed",
   });
 
   const socketMatchedOverride = Boolean(
@@ -208,6 +210,7 @@ export function TelemedicinePage() {
   // Sync preferred mode when switching doctors / appointments
   useEffect(() => {
     setHasJoined(false);
+    setUserClickedJoin(false);
     setSessionSeconds(0);
     if (normalizedBookedMode === "chat") {
       setChosenMode("chat");
@@ -323,8 +326,15 @@ export function TelemedicinePage() {
     }
   }, [room.sessionEndedInfo]);
 
+  useEffect(() => {
+    if (sessionClosed && room.callState !== "idle") {
+      room.resetCallState?.();
+    }
+  }, [sessionClosed, room.callState]);
+
   // Marks the user as joined and opens Chat or starts the WebRTC Video/Audio call.
   async function handleJoinConsultation() {
+    setUserClickedJoin(true);
     setHasJoined(true);
     if (chosenMode === "chat") {
       room.changeSessionMode("chat");

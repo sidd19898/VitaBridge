@@ -76,6 +76,7 @@ export function DoctorTelemedicinePage() {
   const [patientPrescriptions, setPatientPrescriptions] = useState([]);
 
   const [hasJoined, setHasJoined] = useState(false);
+  const [userClickedJoin, setUserClickedJoin] = useState(false);
   const [chosenMode, setChosenMode] = useState(() => {
     const pref = normalizePreferredTeleMode("", location.state?.preferredMode);
     return pref === "physical" ? "video" : pref;
@@ -133,6 +134,7 @@ export function DoctorTelemedicinePage() {
   useEffect(() => {
     if (!selectedPatient?.patientCode) return;
     setHasJoined(false);
+    setUserClickedJoin(false);
     setSessionSeconds(0);
     const draft = getConsultationDraft(selectedPatient.patientCode);
     setNotes(
@@ -190,6 +192,7 @@ export function DoctorTelemedicinePage() {
     userName: currentDoctorName,
     role: "doctor",
     initialMode: chosenMode === "chat" ? "chat" : "video",
+    autoAnswer: userClickedJoin && activeAppt?.status !== "Completed",
   });
 
   const overrideKey = activeAppt?._id || activePatientCode;
@@ -236,6 +239,12 @@ export function DoctorTelemedicinePage() {
       .catch(() => {});
   }, [room.sessionEndedInfo]);
 
+  useEffect(() => {
+    if (isSessionEnded && room.callState !== "idle") {
+      room.resetCallState?.();
+    }
+  }, [isSessionEnded, room.callState]);
+
   // Broadcast override immediately via Socket.IO whenever this appointment is already unlocked early
   useEffect(() => {
     if (!room.socketConnected || !activeAppt?._id) return;
@@ -280,6 +289,7 @@ export function DoctorTelemedicinePage() {
         doctorName: currentDoctorName,
       });
     }
+    setUserClickedJoin(true);
     setHasJoined(true);
     if (chosenMode === "chat") {
       room.changeSessionMode?.("chat");
