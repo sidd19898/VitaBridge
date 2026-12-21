@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 
+// Technology: MongoDB Mongoose Schema (Appointments, Queue Slots, Payments, Refunds & Notes)
 const appointmentSchema = new mongoose.Schema(
   {
     patientCode: { type: String, default: "P00128" },

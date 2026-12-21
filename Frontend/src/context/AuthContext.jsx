@@ -1,3 +1,6 @@
+"use client";
+
+// Technology: React Context API & JWT Authentication Session
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { api } from "../services/api";
 import {
@@ -27,14 +30,16 @@ const DEFAULT_DOCTOR = {
   specialty: "General Physician",
 };
 
-function normalizeUserShape(userData) {
+// Normalizes user roles and primary role from stored or API user payloads.
+function cleanUserRoles(userData) {
   if (!userData) return null;
   const roles = Array.isArray(userData.roles) && userData.roles.length
     ? userData.roles
     : userData.role
     ? [userData.role]
     : ["patient"];
-  const primaryRole = roles.includes("doctor") && !roles.includes("patient") ? "doctor" : userData.role || roles[0];
+  const primaryRole =
+    roles.includes("doctor") && !roles.includes("patient") ? "doctor" : userData.role || roles[0];
   return {
     ...userData,
     roles,
@@ -42,14 +47,17 @@ function normalizeUserShape(userData) {
   };
 }
 
+// Technology: React Context Provider (Hydrates safely on client in Next.js)
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
-    pinTabSessionIfNeeded();
-    return normalizeUserShape(getStoredUser()) || DEFAULT_PATIENT;
-  });
+  const [user, setUser] = useState(DEFAULT_PATIENT);
 
   useEffect(() => {
     pinTabSessionIfNeeded();
+    const saved = cleanUserRoles(getStoredUser());
+    if (saved) {
+      setUser(saved);
+    }
+
     const token = getAuthToken();
     if (!token) return;
 
@@ -57,19 +65,18 @@ export function AuthProvider({ children }) {
       .getMe()
       .then((res) => {
         if (!res?.user) return;
-        const cleanUser = normalizeUserShape(res.user);
-        updateStoredUser(cleanUser);
-        setUser(cleanUser);
+        const freshUser = cleanUserRoles(res.user);
+        updateStoredUser(freshUser);
+        setUser(freshUser);
       })
       .catch(() => {
-        // Token invalid/expired: clear broken session cleanly
         clearAuthSession();
         setUser(DEFAULT_PATIENT);
       });
   }, []);
 
   const signInUser = useCallback((userData, token) => {
-    const cleanUser = normalizeUserShape(userData);
+    const cleanUser = cleanUserRoles(userData);
     saveAuthSession(cleanUser, token);
     setUser(cleanUser);
   }, []);
@@ -77,7 +84,7 @@ export function AuthProvider({ children }) {
   const updateUser = useCallback((partial) => {
     setUser((prev) => {
       const base = prev || DEFAULT_PATIENT;
-      const next = normalizeUserShape({ ...base, ...partial });
+      const next = cleanUserRoles({ ...base, ...partial });
       updateStoredUser(next);
       return next;
     });
@@ -101,6 +108,7 @@ export function AuthProvider({ children }) {
   );
 }
 
+// React hook providing access to the authenticated user session and auth helper functions.
 export function useAuth() {
   return useContext(AuthContext);
 }

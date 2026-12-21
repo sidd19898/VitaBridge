@@ -1,7 +1,9 @@
+// Technology: Browser sessionStorage & Prescription Metadata Helper
 const DRAFT_PREFIX = "vb_consult_draft_";
 
+// Reads temporary clinical notes and diagnosis draft from sessionStorage for a patient.
 export function getConsultationDraft(patientCode) {
-  if (!patientCode) {
+  if (typeof window === "undefined" || !patientCode) {
     return { diagnosis: "", clinicalNotes: "", consultationMode: "Video" };
   }
   try {
@@ -18,8 +20,9 @@ export function getConsultationDraft(patientCode) {
   }
 }
 
+// Saves updated diagnosis or clinical note drafts to sessionStorage across doctor pages.
 export function updateConsultationDraft(patientCode, partial) {
-  if (!patientCode) return;
+  if (typeof window === "undefined" || !patientCode) return;
   try {
     const current = getConsultationDraft(patientCode);
     const next = { ...current, ...partial };
@@ -29,6 +32,7 @@ export function updateConsultationDraft(patientCode, partial) {
   }
 }
 
+// Generates a unique prescription reference ID in VB-RX-YEAR-CODE format.
 export function generateUniqueRxId() {
   const year = new Date().getFullYear();
   const rand = Math.random().toString(36).slice(2, 6).toUpperCase();
@@ -36,6 +40,7 @@ export function generateUniqueRxId() {
   return `VB-RX-${year}-${rand}${num}`;
 }
 
+// Formats the current timestamp into DD-MM-YYYY, HH:MM AM/PM for e-prescriptions.
 export function formatConsultationTimestamp(date = new Date()) {
   const d = String(date.getDate()).padStart(2, "0");
   const m = String(date.getMonth() + 1).padStart(2, "0");
@@ -48,6 +53,7 @@ export function formatConsultationTimestamp(date = new Date()) {
   return `${d}-${m}-${y}, ${time}`;
 }
 
+// Maps raw booking mode strings into standard Video, Audio, or Text/Chat prescription labels.
 function normalizeConsultationMode(rawMode = "") {
   const lower = String(rawMode || "").toLowerCase();
   if (lower.includes("audio")) return "Audio";
@@ -55,6 +61,7 @@ function normalizeConsultationMode(rawMode = "") {
   return "Video";
 }
 
+// Checks patient EHR history to determine whether a visit qualifies as Follow-Up vs First Consultation.
 function hasRecentVisitWithinSixMonths(medicalHistory = [], doctorName = "") {
   const sixMonthsMs = 183 * 24 * 60 * 60 * 1000;
   const now = Date.now();

@@ -1,3 +1,6 @@
+"use client";
+
+// Technology: React & Live Clinic Queue Management UI
 import { useEffect, useState } from "react";
 import {
   Building2,
@@ -14,7 +17,9 @@ import {
 } from "lucide-react";
 import { api } from "../services/api";
 import { DoctorAvatar } from "./DoctorAvatar";
+import { AppointmentListSkeleton } from "./Skeleton";
 
+// Selects the matching Lucide icon for Physical, Video, or Chat mode.
 function getModeIcon(mode = "") {
   const lower = mode.toLowerCase();
   if (lower.includes("physical") || lower.includes("person")) return Building2;
@@ -22,6 +27,7 @@ function getModeIcon(mode = "") {
   return Video;
 }
 
+// React UI component (PatientAppointmentsQueueCard) rendering part of PatientAppointmentsQueueCard.
 export function PatientAppointmentsQueueCard({
   patientCode = "P00128",
   patientName = "",
@@ -29,10 +35,12 @@ export function PatientAppointmentsQueueCard({
   onCancelled,
 }) {
   const [appointments, setAppointments] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState("");
   const [feedback, setFeedback] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
+  // Fetches the current patient's appointments from the Express API.
   async function loadAppointments() {
     try {
       const res = await api.getAppointments({ patientCode });
@@ -44,6 +52,8 @@ export function PatientAppointmentsQueueCard({
       setAppointments(mine);
     } catch {
       // Ignore transient errors
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -59,6 +69,7 @@ export function PatientAppointmentsQueueCard({
     .filter((a) => a.status === "Cancelled" && a.paymentStatus === "Refunded")
     .slice(0, 2);
 
+  // Cancels an upcoming appointment, processes full refund, and updates queue status.
   async function handleCancel(appt) {
     setBusyId(appt._id);
     setErrorMsg("");
@@ -81,6 +92,14 @@ export function PatientAppointmentsQueueCard({
     } finally {
       setBusyId("");
     }
+  }
+
+  if (loading && appointments.length === 0) {
+    return (
+      <div className="vb-card" style={{ padding: "1.1rem 1.25rem", marginBottom: "1.15rem" }}>
+        <AppointmentListSkeleton count={2} />
+      </div>
+    );
   }
 
   if (

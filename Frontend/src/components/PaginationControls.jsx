@@ -1,3 +1,6 @@
+"use client";
+
+// Technology: React Reusable Pagination Bar
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 /**
@@ -62,6 +65,8 @@ export function PaginationControls({
               key={pageNum}
               type="button"
               onClick={() => onPageChange(pageNum)}
+              aria-label={`Page ${pageNum}`}
+              aria-current={active ? "page" : undefined}
               style={{
                 width: 30,
                 height: 30,

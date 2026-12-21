@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 
+// Technology: MongoDB Mongoose Schema (Shared User Account for Patients & Doctors)
 const userSchema = new mongoose.Schema(
   {
     name: {

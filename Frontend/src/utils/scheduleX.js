@@ -48,6 +48,7 @@ export const SCHEDULE_X_AND_NDPS_DRUGS = [
   "glutethimide",
 ];
 
+// Checks medicine text client-side against restricted Schedule X / NDPS medications.
 export function findBlockedScheduleXDrug(medicineName = "") {
   const lower = String(medicineName || "").trim().toLowerCase();
   if (!lower) return null;

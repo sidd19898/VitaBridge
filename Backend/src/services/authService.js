@@ -39,10 +39,12 @@ async function runWithOptionalTransaction(work) {
   }
 }
 
+// Returns a Mongoose session options object when a transaction session is active.
 function buildSessionOpt(session) {
   return session ? { session } : {};
 }
 
+// Technology: MongoDB Mongoose & bcryptjs (Registers Patient or Doctor Account + Profile)
 export async function registerUserWithProfile(payload) {
   const {
     role = "patient",
@@ -342,6 +344,7 @@ export async function registerUserWithProfile(payload) {
   });
 }
 
+// Technology: MongoDB Mongoose, bcryptjs & JWT (Verifies Credentials & Role Access)
 export async function loginUserAccount({ identifier, email, password, role }) {
   const loginKey = (identifier || email || "").toLowerCase().trim();
   if (!loginKey || !password) {
@@ -397,6 +400,7 @@ export async function loginUserAccount({ identifier, email, password, role }) {
   };
 }
 
+// Technology: MongoDB Mongoose & bcryptjs (Password Change Flow)
 export async function changeUserPassword({ email, currentPassword, newPassword }) {
   if (!currentPassword || !newPassword || newPassword.length < 6) {
     const err = new Error("Current password and a new password (min 6 chars) are required.");
@@ -423,6 +427,7 @@ export async function changeUserPassword({ email, currentPassword, newPassword }
   return { message: "Password updated successfully." };
 }
 
+// Sanitizes user, patient profile, and doctor profile data for safe client responses.
 export function formatSafeUser(user, patientProfile = null, doctorProfile = null) {
   const primaryRole = user.roles?.[0] || "patient";
   return {

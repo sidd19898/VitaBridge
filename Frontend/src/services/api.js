@@ -1,7 +1,9 @@
+// Technology: JavaScript Fetch API & Next.js Backend REST Client
 import { getAuthToken } from "../utils/sessionStore";
 
-const API_BASE = import.meta.env.VITE_API_URL || "/api";
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || "/api";
 
+// Shared Fetch API wrapper that attaches JWT Bearer auth headers and surfaces backend errors.
 async function request(path, options = {}) {
   const token = getAuthToken();
   const response = await fetch(`${API_BASE}${path}`, {

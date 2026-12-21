@@ -53,6 +53,7 @@ const SPECIALTY_RULES = [
   },
 ];
 
+// Technology: Node.js Symptom Keyword Analyzer (Maps user issue to medical specialty)
 export function inferTargetSpecialty(issue = "") {
   const lower = String(issue || "").toLowerCase();
   for (const rule of SPECIALTY_RULES) {
@@ -63,6 +64,7 @@ export function inferTargetSpecialty(issue = "") {
   return "General Physician";
 }
 
+// Parses common lab values (HbA1c, glucose, LDL, TSH, hemoglobin) into plain health takeaways.
 function summarizeReportMarkers(text = "") {
   const lower = String(text || "").toLowerCase();
   const findings = [];
@@ -102,6 +104,7 @@ function summarizeReportMarkers(text = "") {
   return findings;
 }
 
+// Generates a structured 50-100 word clinical fallback reply when the external AI API is unreachable.
 function buildFallbackMedicalReply(message = "", mode = "chat") {
   const lower = String(message || "").toLowerCase();
   const targetSpecialty = inferTargetSpecialty(lower);
@@ -245,6 +248,7 @@ function buildFallbackMedicalReply(message = "", mode = "chat") {
   };
 }
 
+// Technology: Free Zero-Key AI API (Pollinations OpenAI-Compatible) + Clinical Fallback Engine
 export async function generateFreeAiDoctorReply({ message = "", mode = "chat", reportText = "" }) {
   const combinedPrompt = reportText
     ? `${message}\n\nReport / Lab Data:\n${String(reportText).slice(0, 2000)}`
@@ -319,6 +323,7 @@ export async function generateFreeAiDoctorReply({ message = "", mode = "chat", r
 /**
  * Score & rank doctors based on health issue match, qualifications, experience, and patient reviews.
  */
+// Technology: JavaScript Doctor Ranking Algorithm (Matches qualifications, specialty & patient reviews)
 export function scoreDoctorForIssue(doc, targetSpecialty, reviews = []) {
   let score = 0;
   const reasons = [];

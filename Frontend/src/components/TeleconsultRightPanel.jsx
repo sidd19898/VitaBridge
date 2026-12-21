@@ -1,3 +1,6 @@
+"use client";
+
+// Technology: React, Socket.IO Chat, Clinical Notes & Inline E-Prescription Panel
 import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -24,6 +27,7 @@ const DEFAULT_RED_FLAG_WARNING =
   "Seek immediate in-person care if experiencing difficulty breathing, persistent high fever, chest pain, severe dizziness, or worsening symptoms.";
 const DEFAULT_FOLLOW_UP_PLAN = "Review after 3 days";
 
+// Returns a blank medication object for the inline doctor prescription builder.
 function createQuickMedRow() {
   return {
     medicineName: "",
@@ -62,10 +66,10 @@ export function TeleconsultRightPanel({
   onShowPdf,
   onCreatePrescription,
 }) {
-  const [chatPage, setChatPage] = useState(1);
   const [notesPage, setNotesPage] = useState(1);
   const [rxPage, setRxPage] = useState(1);
   const fileInputRef = useRef(null);
+  const chatEndRef = useRef(null);
 
   // Doctor inline New e-Prescription state (full MoHFW clinical fields)
   const [rxStep, setRxStep] = useState("clinical"); // "clinical" | "medicines"
@@ -82,17 +86,9 @@ export function TeleconsultRightPanel({
   const [rxError, setRxError] = useState("");
   const [rxSuccess, setRxSuccess] = useState("");
 
-  const CHAT_PAGE_SIZE = 4;
-  const totalChatPages = Math.max(1, Math.ceil(room.messages.length / CHAT_PAGE_SIZE));
-  const safeChatPage = Math.min(chatPage, totalChatPages);
-  const pagedMessages = room.messages.slice(
-    (safeChatPage - 1) * CHAT_PAGE_SIZE,
-    safeChatPage * CHAT_PAGE_SIZE
-  );
-
   useEffect(() => {
-    setChatPage(Math.max(1, Math.ceil(room.messages.length / CHAT_PAGE_SIZE)));
-  }, [room.messages.length]);
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [room.messages.length, room.typingUser, activeTab]);
 
   const NOTES_PAGE_SIZE = 3;
   const totalNotesPages = Math.max(1, Math.ceil(savedNotes.length / NOTES_PAGE_SIZE));
@@ -111,6 +107,7 @@ export function TeleconsultRightPanel({
     safeRxPage * RX_PAGE_SIZE
   );
 
+  // Posts an attached filename notice into the consultation chat room.
   function handleFileSelected(e) {
     const file = e.target.files?.[0];
     if (!file || isSessionEnded) return;
@@ -118,12 +115,14 @@ export function TeleconsultRightPanel({
     e.target.value = "";
   }
 
+  // Updates a medicine field inside the inline quick prescription editor.
   function updateQuickMed(idx, field, val) {
     setRxError("");
     const nextVal = field === "medicineName" ? val.toUpperCase() : val;
     setRxMeds((prev) => prev.map((m, i) => (i === idx ? { ...m, [field]: nextVal } : m)));
   }
 
+  // Adds a new medicine row inside the inline quick prescription editor.
   function addQuickMed() {
     setRxMeds((prev) => {
       const next = [...prev, createQuickMedRow()];
@@ -132,6 +131,7 @@ export function TeleconsultRightPanel({
     });
   }
 
+  // Removes a medicine row inside the inline quick prescription editor.
   function removeQuickMed(idx) {
     if (rxMeds.length <= 1) {
       setRxMeds([createQuickMedRow()]);
@@ -142,6 +142,7 @@ export function TeleconsultRightPanel({
     setRxMedIdx((curr) => Math.max(0, Math.min(curr, rxMeds.length - 2)));
   }
 
+  // Validates and saves or issues a quick inline E-Prescription from the consultation panel.
   async function handleSubmitQuickRx(targetStatus = "Issued") {
     if (!onCreatePrescription) return;
     setRxError("");
@@ -275,26 +276,10 @@ export function TeleconsultRightPanel({
           })}
         </div>
 
-        {effectiveTab === "chat" && showChatTab && totalChatPages > 1 && (
-          <div style={{ display: "flex", alignItems: "center", gap: 4, fontSize: "0.72rem", color: "#526a88" }}>
-            <button
-              type="button"
-              disabled={safeChatPage <= 1}
-              onClick={() => setChatPage((p) => Math.max(1, p - 1))}
-              style={{ border: "1px solid #d5e3ef", background: "#fff", borderRadius: 6, padding: "0.14rem 0.4rem", cursor: safeChatPage <= 1 ? "not-allowed" : "pointer" }}
-            >
-              ‹
-            </button>
-            <span>{safeChatPage}/{totalChatPages}</span>
-            <button
-              type="button"
-              disabled={safeChatPage >= totalChatPages}
-              onClick={() => setChatPage((p) => Math.min(totalChatPages, p + 1))}
-              style={{ border: "1px solid #d5e3ef", background: "#fff", borderRadius: 6, padding: "0.14rem 0.4rem", cursor: safeChatPage >= totalChatPages ? "not-allowed" : "pointer" }}
-            >
-              ›
-            </button>
-          </div>
+        {effectiveTab === "chat" && showChatTab && room.messages.length > 0 && (
+          <span style={{ fontSize: "0.72rem", fontWeight: 600, color: "#64748b", whiteSpace: "nowrap" }}>
+            {room.messages.length} msg{room.messages.length === 1 ? "" : "s"}
+          </span>
         )}
       </div>
 
@@ -302,23 +287,28 @@ export function TeleconsultRightPanel({
       {effectiveTab === "chat" && showChatTab ? (
         <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", padding: "0.75rem 0.9rem" }}>
           <div
+            className="vb-ehr-scroll"
             style={{
               flex: 1,
               minHeight: 0,
-              overflow: "hidden",
+              overflowY: "auto",
+              paddingRight: 4,
               display: "flex",
               flexDirection: "column",
-              justifyContent: "flex-end",
+              justifyContent: "flex-start",
               gap: "0.6rem",
               marginBottom: "0.65rem",
             }}
           >
+            <div style={{ flex: 1 }} />
             {room.messages.length === 0 ? (
               <div style={{ margin: "auto 0", textAlign: "center", color: "#64748b", fontSize: "0.84rem", padding: "0 0.5rem" }}>
-                No messages yet. Start your consultation chat with <strong>{peerName}</strong> below.
+                {isSessionEnded
+                  ? "Meeting ended — chat refreshed for the next consultation."
+                  : <>No messages yet. Start your consultation chat with <strong>{peerName}</strong> below.</>}
               </div>
             ) : (
-              pagedMessages.map((m, idx) => {
+              room.messages.map((m, idx) => {
                 const isMine = m.senderRole === role;
                 return (
                   <div
@@ -373,6 +363,7 @@ export function TeleconsultRightPanel({
                 {room.typingUser} is typing...
               </div>
             )}
+            <div ref={chatEndRef} />
           </div>
 
           <form

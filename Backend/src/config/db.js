@@ -1,9 +1,6 @@
 import mongoose from "mongoose";
 
-/**
- * Connect to MongoDB using the MONGO_URI environment variable.
- * Exits the process on connection failure.
- */
+// Technology: MongoDB (Mongoose ODM Connection Helper)
 export async function connectDB() {
   const mongoUri = process.env.MONGO_URI;
 

@@ -1,3 +1,4 @@
+// Technology: Express Router (Patient Profile Endpoints)
 import { Router } from "express";
 import {
   getMyPatientProfile,

@@ -4,6 +4,7 @@ import TeleconsultMessage from "../models/TeleconsultMessage.js";
 const activeCallsByRoom = new Map();
 const roomSessionModes = new Map();
 
+// Broadcasts the current list of connected patient and doctor peers in a consultation room.
 function emitRoomPeers(io, roomId) {
   const room = io.sockets.adapter.rooms.get(roomId);
   const peers = [];
@@ -22,9 +23,7 @@ function emitRoomPeers(io, roomId) {
   io.to(roomId).emit("room-peers", peers);
 }
 
-/**
- * Attach Socket.io real-time chat + WebRTC video/audio signaling onto the HTTP server.
- */
+// Technology: Socket.IO Server (Real-Time Consultation Chat, WebRTC Signaling & Session End Cleanup)
 export function attachTeleconsultSocket(httpServer) {
   const io = new Server(httpServer, {
     cors: {
@@ -132,9 +131,14 @@ export function attachTeleconsultSocket(httpServer) {
       socket.to(roomId).emit("call-ended");
     });
 
-    socket.on("session-ended", ({ roomId, endedBy, endedByName, appointmentId }) => {
+    socket.on("session-ended", async ({ roomId, endedBy, endedByName, appointmentId }) => {
       if (!roomId) return;
       activeCallsByRoom.delete(roomId);
+      try {
+        await TeleconsultMessage.deleteMany({ roomId });
+      } catch {
+        // Ignore cleanup errors
+      }
       io.to(roomId).emit("session-ended", {
         roomId,
         endedBy: endedBy || socket.data.role || "doctor",

@@ -7,6 +7,7 @@ import {
 import PatientProfile from "../models/PatientProfile.js";
 import DoctorProfile from "../models/DoctorProfile.js";
 
+// Technology: Express.js Controller & JWT Auth Service (User Registration)
 export async function register(req, res, next) {
   try {
     const result = await registerUserWithProfile(req.body);
@@ -17,6 +18,7 @@ export async function register(req, res, next) {
   }
 }
 
+// Technology: Express.js Controller & bcryptjs Password Verification (User Login)
 export async function login(req, res, next) {
   try {
     const result = await loginUserAccount(req.body);
@@ -27,6 +29,7 @@ export async function login(req, res, next) {
   }
 }
 
+// Technology: Express.js Controller & MongoDB Mongoose (Current User Profile)
 export async function getMe(req, res, next) {
   try {
     const user = req.user;
@@ -48,6 +51,7 @@ export async function getMe(req, res, next) {
   }
 }
 
+// Technology: Express.js Controller & bcryptjs (Update User Password)
 export async function changePassword(req, res, next) {
   try {
     const result = await changeUserPassword({
@@ -62,6 +66,7 @@ export async function changePassword(req, res, next) {
   }
 }
 
+// Technology: Express.js Controller & MongoDB Mongoose (Soft-Delete Account)
 export async function deactivateAccount(req, res, next) {
   try {
     const user = req.user;

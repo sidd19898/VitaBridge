@@ -1,3 +1,4 @@
+// Technology: Express Router (Doctor Profile & Nearby Clinic Endpoints)
 import { Router } from "express";
 import {
   getMyDoctorProfile,

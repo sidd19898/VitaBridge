@@ -1,3 +1,6 @@
+"use client";
+
+// Technology: React Hooks, Socket.IO Client & WebRTC PeerConnection API
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import { api } from "../services/api";
@@ -6,6 +9,7 @@ const ICE_SERVERS = [
   { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
 ];
 
+// Builds a deterministic consultation room ID shared by the patient and doctor.
 export function buildTeleconsultRoomId(patientCode = "P00128", doctorName = "Dr. Meera Sharma") {
   const codePart = String(patientCode || "P00128").trim().toUpperCase();
   const docPart = String(doctorName || "Dr. Meera Sharma")
@@ -14,6 +18,7 @@ export function buildTeleconsultRoomId(patientCode = "P00128", doctorName = "Dr.
   return `room_${codePart}_${docPart}`;
 }
 
+// Formats elapsed call seconds into MM:SS display format.
 export function formatCallDuration(seconds = 0) {
   const mins = String(Math.floor(seconds / 60)).padStart(2, "0");
   const secs = String(seconds % 60).padStart(2, "0");
@@ -122,6 +127,7 @@ export function useTeleconsultRoom({
     bindVideoAndAudioStreams();
   }, [bindVideoAndAudioStreams]);
 
+  // Requests browser camera/microphone permissions via WebRTC MediaDevices with audio fallback.
   async function acquireMedia(requestedMode = "video") {
     if (!navigator.mediaDevices?.getUserMedia) {
       setMediaNotice("Browser camera/mic API requires HTTPS or localhost.");
@@ -161,6 +167,7 @@ export function useTeleconsultRoom({
     }
   }
 
+  // Initializes an RTCPeerConnection with STUN servers and attaches ICE/track handlers.
   function createPeerConnection(targetRoomId) {
     if (pcRef.current) {
       try {
@@ -284,9 +291,11 @@ export function useTeleconsultRoom({
     if (!roomId) return;
 
     const socketUrl =
-      import.meta.env.VITE_SOCKET_URL ||
-      (import.meta.env.VITE_API_URL && import.meta.env.VITE_API_URL.startsWith("http")
-        ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "")
+      process.env.NEXT_PUBLIC_SOCKET_URL ||
+      (process.env.NEXT_PUBLIC_API_URL && process.env.NEXT_PUBLIC_API_URL.startsWith("http")
+        ? process.env.NEXT_PUBLIC_API_URL.replace(/\/api\/?$/, "")
+        : typeof window !== "undefined" && window.location.port === "5173"
+        ? `${window.location.protocol}//${window.location.hostname}:5000`
         : undefined);
 
     const socket = io(socketUrl, {
@@ -411,6 +420,7 @@ export function useTeleconsultRoom({
 
     socket.on("session-ended", (payload) => {
       cleanupPeerConnection();
+      setMessages([]);
       setSessionEndedInfo(payload || { endedAt: new Date().toISOString() });
     });
 
@@ -432,6 +442,7 @@ export function useTeleconsultRoom({
     };
   }, [roomId, userName, role, cleanupPeerConnection, sendFreshOffer, answerOffer, bindVideoAndAudioStreams]);
 
+  // Starts an outgoing WebRTC video or audio call offer (or answers if an incoming call awaits).
   async function startCall(requestedMode = "video") {
     if (!roomId || !socketRef.current) return;
     // Unlock audio element playback immediately on user gesture
@@ -449,24 +460,29 @@ export function useTeleconsultRoom({
     await sendFreshOffer(roomId, requestedMode);
   }
 
+  // Answers an incoming WebRTC offer and connects remote video/audio streams.
   async function acceptIncomingCall() {
     if (!roomId || !socketRef.current || !pendingOfferRef.current) return;
     remoteAudioRef.current?.play?.().catch(() => {});
     await answerOffer(roomId, pendingOfferRef.current, incomingCall?.callMode || "video");
   }
 
+  // Declines an incoming call over Socket.IO and cleans up local media tracks.
   function rejectIncomingCall() {
     socketRef.current?.emit("call-reject", { roomId });
     cleanupPeerConnection();
   }
 
+  // Notifies the peer via Socket.IO that the call hung up and closes WebRTC streams.
   function endCall() {
     socketRef.current?.emit("call-end", { roomId });
     cleanupPeerConnection();
   }
 
+  // Ends the meeting for both peers over Socket.IO and clears active room chat messages.
   function notifySessionEnded(payload = {}) {
     endCall();
+    setMessages([]);
     const info = {
       roomId,
       endedBy: payload.endedBy || role,
@@ -478,6 +494,7 @@ export function useTeleconsultRoom({
     socketRef.current?.emit("session-ended", info);
   }
 
+  // Mutes or unmutes the local microphone audio track during an active call.
   function toggleMute() {
     setMuted((prev) => {
       const next = !prev;
@@ -490,6 +507,7 @@ export function useTeleconsultRoom({
     });
   }
 
+  // Turns the local webcam video track on or off without dropping the call.
   async function toggleCamera() {
     if (callStateRef.current === "idle") {
       await startCall("video");
@@ -523,6 +541,7 @@ export function useTeleconsultRoom({
     });
   }
 
+  // Mutes or unmutes incoming remote audio playback.
   function toggleSpeaker() {
     setSpeakerMuted((prev) => {
       const next = !prev;
@@ -533,6 +552,7 @@ export function useTeleconsultRoom({
     });
   }
 
+  // Swaps the active WebRTC outgoing video track smoothly (used for screen sharing).
   async function replaceVideoTrack(newTrack) {
     if (!newTrack) return;
     if (localStreamRef.current) {
@@ -592,6 +612,7 @@ export function useTeleconsultRoom({
     bindVideoAndAudioStreams();
   }
 
+  // Toggles browser screen sharing via getDisplayMedia during a WebRTC consultation.
   async function toggleScreenShare() {
     if (screenSharing) {
       try {
@@ -670,6 +691,7 @@ export function useTeleconsultRoom({
     }
   }
 
+  // Sends a consultation chat message via Socket.IO (or REST fallback if disconnected).
   async function sendMessage(text) {
     const clean = String(text || "").trim();
     if (!clean || !roomId) return;
@@ -698,6 +720,7 @@ export function useTeleconsultRoom({
     }
   }
 
+  // Broadcasts temporary typing status to the other participant in the chat room.
   function notifyTyping() {
     if (!socketRef.current?.connected || !roomId) return;
     socketRef.current.emit("typing", { roomId, senderName: userName, isTyping: true });
@@ -715,6 +738,7 @@ export function useTeleconsultRoom({
     }
   }, [initialMode, role, roomId]);
 
+  // Switches room UI between video and chat mode and terminates active WebRTC calls when switching to chat.
   function changeSessionMode(mode) {
     const next = mode === "chat" ? "chat" : "video";
     setSessionMode(next);

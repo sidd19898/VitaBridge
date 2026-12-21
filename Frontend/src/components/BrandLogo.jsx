@@ -1,3 +1,4 @@
+// Technology: React & Inline SVG Brand Logo Component
 export function BrandLogo({ size = 34, showText = true }) {
   return (
     <div style={{ display: "inline-flex", alignItems: "center", gap: "0.6rem" }}>
@@ -30,7 +31,7 @@ export function BrandLogo({ size = 34, showText = true }) {
       {showText && (
         <span
           style={{
-            fontFamily: '"Plus Jakarta Sans", sans-serif',
+            fontFamily: 'var(--font-jakarta), "Plus Jakarta Sans", sans-serif',
             fontWeight: 800,
             fontSize: size > 30 ? "1.38rem" : "1.12rem",
             color: "#0C2454",

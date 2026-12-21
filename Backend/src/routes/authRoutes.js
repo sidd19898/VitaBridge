@@ -1,3 +1,4 @@
+// Technology: Express Router (Authentication Endpoints)
 import { Router } from "express";
 import {
   login,

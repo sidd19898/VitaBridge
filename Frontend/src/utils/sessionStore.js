@@ -1,28 +1,34 @@
+// Technology: Browser Web Storage (sessionStorage & localStorage per browser tab)
 const TOKEN_KEY = "vb_token";
 const USER_KEY = "vb_user";
 
-/**
- * Per-tab session storage helper.
- * Each browser tab pins its own active token & user in sessionStorage once established,
- * so logging in as a Doctor in Tab 2 does not hijack an active Patient session in Tab 1.
- */
+// Reads the active tab's JWT auth token from sessionStorage (with localStorage fallback).
 export function getAuthToken() {
-  return sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY) || "";
+  if (typeof window === "undefined") return "";
+  try {
+    return sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY) || "";
+  } catch {
+    return "";
+  }
 }
 
+// Reads the logged-in user profile object for the current browser tab.
 export function getStoredUser() {
+  if (typeof window === "undefined") return null;
   try {
-    const tabRaw = sessionStorage.getItem(USER_KEY);
-    if (tabRaw) return JSON.parse(tabRaw);
-    const localRaw = localStorage.getItem(USER_KEY);
-    if (localRaw) return JSON.parse(localRaw);
+    const tabUser = sessionStorage.getItem(USER_KEY);
+    if (tabUser) return JSON.parse(tabUser);
+    const savedUser = localStorage.getItem(USER_KEY);
+    if (savedUser) return JSON.parse(savedUser);
     return null;
   } catch {
     return null;
   }
 }
 
+// Copies initial auth session into sessionStorage so multiple tabs can test Patient & Doctor separately.
 export function pinTabSessionIfNeeded() {
+  if (typeof window === "undefined") return;
   try {
     if (!sessionStorage.getItem(TOKEN_KEY)) {
       const token = localStorage.getItem(TOKEN_KEY);
@@ -37,7 +43,9 @@ export function pinTabSessionIfNeeded() {
   }
 }
 
+// Persists JWT token and user details into browser storage after login or registration.
 export function saveAuthSession(userData, token) {
+  if (typeof window === "undefined") return;
   try {
     if (token) {
       sessionStorage.setItem(TOKEN_KEY, token);
@@ -53,15 +61,16 @@ export function saveAuthSession(userData, token) {
   }
 }
 
+// Updates cached user fields in browser storage after profile edits.
 export function updateStoredUser(userData) {
+  if (typeof window === "undefined") return;
   try {
     const serialized = JSON.stringify(userData);
     sessionStorage.setItem(USER_KEY, serialized);
-    // Keep localStorage synced only if it currently holds the same account
-    const localRaw = localStorage.getItem(USER_KEY);
-    if (localRaw) {
-      const parsedLocal = JSON.parse(localRaw);
-      if (!parsedLocal?.email || parsedLocal.email === userData?.email) {
+    const savedUser = localStorage.getItem(USER_KEY);
+    if (savedUser) {
+      const parsedUser = JSON.parse(savedUser);
+      if (!parsedUser?.email || parsedUser.email === userData?.email) {
         localStorage.setItem(USER_KEY, serialized);
       }
     }
@@ -70,12 +79,14 @@ export function updateStoredUser(userData) {
   }
 }
 
+// Clears auth tokens and cached user profiles during sign-out or token expiry.
 export function clearAuthSession() {
+  if (typeof window === "undefined") return;
   try {
     sessionStorage.removeItem(TOKEN_KEY);
     sessionStorage.removeItem(USER_KEY);
     localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
+    localStorage.removeItem(TOKEN_KEY);
   } catch {
     // Ignore storage errors
   }

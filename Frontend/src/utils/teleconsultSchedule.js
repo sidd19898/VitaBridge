@@ -16,6 +16,7 @@ function parseTime12h(timeStr = "", baseDate = new Date()) {
   return d;
 }
 
+// Parses an appointment's ISO date or label into a local midnight Date object.
 function parseAppointmentBaseDate(appt) {
   if (!appt) return null;
   if (appt.dateIso && /^\d{4}-\d{2}-\d{2}$/.test(appt.dateIso)) {
@@ -34,6 +35,7 @@ function parseAppointmentBaseDate(appt) {
   return null;
 }
 
+// Calculates the exact consultation start and end timestamps from date and time slot.
 export function parseAppointmentWindow(appt) {
   const baseDate = parseAppointmentBaseDate(appt);
   if (!baseDate) return { startMs: null, endMs: null };
@@ -54,6 +56,7 @@ export function parseAppointmentWindow(appt) {
   };
 }
 
+// Formats remaining wait milliseconds into HH:MM:SS countdown text.
 export function formatCountdownHms(totalSeconds = 0) {
   const safe = Math.max(0, Math.floor(totalSeconds));
   const hrs = String(Math.floor(safe / 3600)).padStart(2, "0");
@@ -62,6 +65,7 @@ export function formatCountdownHms(totalSeconds = 0) {
   return `${hrs}:${mins}:${secs}`;
 }
 
+// Formats active consultation elapsed milliseconds into MM:SS timer text.
 export function formatDurationMmSs(totalSeconds = 0) {
   const safe = Math.max(0, Math.floor(totalSeconds));
   const hrs = Math.floor(safe / 3600);
@@ -73,6 +77,7 @@ export function formatDurationMmSs(totalSeconds = 0) {
   return `${mins}:${secs}`;
 }
 
+// Evaluates whether an appointment is locked, open for joining, or past its window.
 export function getConsultationAvailability(appt, nowMs = Date.now()) {
   if (!appt) {
     return {
@@ -118,6 +123,7 @@ export function getConsultationAvailability(appt, nowMs = Date.now()) {
   };
 }
 
+// Determines consultation UI mode (physical, chat, audio, or video) from appointment data.
 export function normalizePreferredTeleMode(apptMode = "", override = "") {
   const raw = String(override || apptMode || "").toLowerCase();
   if (raw.includes("physical") || raw.includes("person") || raw.includes("clinic")) {

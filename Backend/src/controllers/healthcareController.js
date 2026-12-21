@@ -29,6 +29,7 @@ import {
   scoreDoctorForIssue,
 } from "../utils/aiDoctorService.js";
 
+// Returns today's local calendar date formatted as YYYY-MM-DD.
 function getLocalTodayIso() {
   const now = new Date();
   const y = now.getFullYear();
@@ -37,6 +38,7 @@ function getLocalTodayIso() {
   return `${y}-${m}-${d}`;
 }
 
+// Normalizes an ISO date or readable date string into YYYY-MM-DD format.
 function resolveDateIso(dateIso = "", dateLabel = "") {
   if (/^\d{4}-\d{2}-\d{2}$/.test(String(dateIso).trim())) {
     return String(dateIso).trim();
@@ -58,14 +60,17 @@ const EHR_SECTIONS = {
   allergies: "allergies",
 };
 
+// Escapes special regex characters so user input can be safely used in MongoDB queries.
 function escapeRegex(value = "") {
   return value.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+// Converts a doctor's name to trimmed lowercase for consistent matching.
 function normalizeDoctorName(name = "") {
   return name.trim().toLowerCase();
 }
 
+// Verifies the doctor has an accepted appointment or connection before granting patient EHR access.
 async function assertAcceptedConnection(patientCode, doctorName, res) {
   if (!doctorName?.trim()) {
     res.status(400);
@@ -83,6 +88,7 @@ async function assertAcceptedConnection(patientCode, doctorName, res) {
   return connection;
 }
 
+// Ensures only the doctor who authored an EHR entry can edit or delete it.
 function assertDoctorOwnsEntry(entry, doctorName, res) {
   const owner = normalizeDoctorName(entry?.doctor || "");
   const actor = normalizeDoctorName(doctorName || "");
@@ -94,6 +100,7 @@ function assertDoctorOwnsEntry(entry, doctorName, res) {
   }
 }
 
+// Technology: Express.js & MongoDB Mongoose (Doctor Search, Filters, Fees & Reviews)
 export async function getDoctors(req, res, next) {
   try {
     const { search = "", specialty = "", maxFee, availability = "", facilityType = "", language = "" } = req.query;
@@ -147,6 +154,7 @@ export async function getDoctors(req, res, next) {
   }
 }
 
+// Technology: Express.js, OpenStreetMap Geocoder & Haversine Distance Filter
 export async function findNearbyDoctorsFromMap(req, res, next) {
   try {
     const {
@@ -214,6 +222,7 @@ export async function findNearbyDoctorsFromMap(req, res, next) {
   }
 }
 
+// Technology: Express.js, OpenStreetMap Geocoder & OSRM Routing API
 export async function trackClinicDistance(req, res, next) {
   try {
     const {
@@ -274,6 +283,7 @@ export async function trackClinicDistance(req, res, next) {
   }
 }
 
+// Returns the doctor's profile along with 3-tier mode fees and clinic details.
 export async function getDoctorProfile(req, res, next) {
   try {
     const name = req.query.name || "Dr. Meera Sharma";
@@ -288,6 +298,7 @@ export async function getDoctorProfile(req, res, next) {
   }
 }
 
+// Updates doctor profile information, clinic address, and validated 3-tier fees.
 export async function updateDoctorProfile(req, res, next) {
   try {
     const targetName = req.body.lookupName || "Dr. Meera Sharma";
@@ -377,6 +388,7 @@ export async function updateDoctorProfile(req, res, next) {
   }
 }
 
+// Technology: Express.js & MongoDB Mongoose (Authorized Patient EHR Records)
 export async function getPatientRecords(req, res, next) {
   try {
     const { search = "", doctorName = "" } = req.query;
@@ -403,6 +415,7 @@ export async function getPatientRecords(req, res, next) {
   }
 }
 
+// Loads a single patient's EHR record by patient code after checking doctor authorization.
 export async function getPatientRecordByCode(req, res, next) {
   try {
     const { doctorName = "" } = req.query;
@@ -421,6 +434,7 @@ export async function getPatientRecordByCode(req, res, next) {
   }
 }
 
+// Updates allowed patient demographic, emergency contact, and allergy fields in EHR.
 export async function updatePatientProfile(req, res, next) {
   try {
     const allowedFields = [
@@ -463,6 +477,7 @@ export async function updatePatientProfile(req, res, next) {
   }
 }
 
+// Technology: Express.js & MongoDB Mongoose (Doctor EHR Entry Creation)
 export async function addDoctorEhrEntry(req, res, next) {
   try {
     const {
@@ -527,6 +542,7 @@ export async function addDoctorEhrEntry(req, res, next) {
   }
 }
 
+// Edits an existing medical history, prescription, or allergy entry owned by the doctor.
 export async function updateDoctorEhrEntry(req, res, next) {
   try {
     const section = EHR_SECTIONS[req.params.section];
@@ -577,6 +593,7 @@ export async function updateDoctorEhrEntry(req, res, next) {
   }
 }
 
+// Removes an EHR entry authored by the requesting doctor.
 export async function deleteDoctorEhrEntry(req, res, next) {
   try {
     const section = EHR_SECTIONS[req.params.section];
@@ -615,6 +632,7 @@ export async function deleteDoctorEhrEntry(req, res, next) {
   }
 }
 
+// Builds a date filter matching appointments on a given date label or ISO date.
 function buildDoctorDateFilter(resolvedIso = "", dateLabel = "") {
   const cleanLabel = String(dateLabel || "").trim();
   if (resolvedIso && cleanLabel) {
@@ -638,6 +656,7 @@ function buildDoctorDateFilter(resolvedIso = "", dateLabel = "") {
   return {};
 }
 
+// Computes next sequential appointment number, queue position, booked slots, and reach time.
 export async function getAppointmentQueueSummary(req, res, next) {
   try {
     const {
@@ -708,6 +727,7 @@ export async function getAppointmentQueueSummary(req, res, next) {
   }
 }
 
+// Lists appointments filtered by doctor name, patient code, or consultation status.
 export async function getAppointments(req, res, next) {
   try {
     const { doctorName = "", patientCode = "", status = "" } = req.query;
@@ -760,6 +780,7 @@ export async function getAppointments(req, res, next) {
   }
 }
 
+// Technology: Express.js, MongoDB Mongoose & Queue Engine (Create Paid Appointment Request)
 export async function createAppointment(req, res, next) {
   try {
     const {
@@ -867,6 +888,7 @@ export async function createAppointment(req, res, next) {
   }
 }
 
+// Technology: Express.js & MongoDB Mongoose (Accept, Reject, or Complete Consultation)
 export async function updateAppointment(req, res, next) {
   try {
     const existing = await Appointment.findById(req.params.id);
@@ -916,6 +938,14 @@ export async function updateAppointment(req, res, next) {
       { $set: updateFields },
       { new: true }
     );
+
+    if (updateFields.status === "Completed") {
+      const codePart = String(appointment.patientCode || "P00128").trim().toUpperCase();
+      const docPart = String(appointment.doctorName || "Dr. Meera Sharma")
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, "");
+      await TeleconsultMessage.deleteMany({ roomId: `room_${codePart}_${docPart}` });
+    }
 
     const pCode = appointment.patientCode || "P00128";
     if (updateFields.status === "Confirmed") {
@@ -968,6 +998,7 @@ export async function updateAppointment(req, res, next) {
   }
 }
 
+// Technology: Express.js, MongoDB Mongoose & Auto-Refund Queue Promotion
 export async function cancelAppointment(req, res, next) {
   try {
     const existing = await Appointment.findById(req.params.id);
@@ -1031,6 +1062,7 @@ export async function cancelAppointment(req, res, next) {
   }
 }
 
+// Technology: Express.js & MongoDB Mongoose (Free Appointment Rescheduling & Doctor Notice)
 export async function rescheduleAppointment(req, res, next) {
   try {
     const existing = await Appointment.findById(req.params.id);
@@ -1133,6 +1165,7 @@ export async function rescheduleAppointment(req, res, next) {
   }
 }
 
+// Technology: Express.js & MongoDB Mongoose (Save Video/Chat/Physical Notes)
 export async function saveAppointmentNotes(req, res, next) {
   try {
     const existing = await Appointment.findById(req.params.id);
@@ -1162,6 +1195,7 @@ export async function saveAppointmentNotes(req, res, next) {
   }
 }
 
+// Enriches raw prescription records with doctor registration numbers and digital signatures.
 async function buildEnrichedPrescriptions(prescriptions) {
   if (!prescriptions.length) return [];
   const docNames = [...new Set(prescriptions.map((p) => p.doctorName).filter(Boolean))];
@@ -1209,6 +1243,7 @@ async function buildEnrichedPrescriptions(prescriptions) {
   });
 }
 
+// Fetches digital prescriptions filtered by search text, doctor, or patient code.
 export async function getPrescriptions(req, res, next) {
   try {
     const { search = "", doctorName = "", patientCode = "", status = "" } = req.query;
@@ -1241,6 +1276,7 @@ export async function getPrescriptions(req, res, next) {
   }
 }
 
+// Validates Schedule X drug rules and formats prescription fields before saving.
 async function preparePrescriptionPayload(body, res) {
   const {
     rxId = "",
@@ -1405,6 +1441,7 @@ async function preparePrescriptionPayload(body, res) {
   };
 }
 
+// Removes an unissued or deleted prescription reference from the patient's EHR list.
 function removePrescriptionFromEhr(prescription, patientRecord) {
   if (!prescription || !patientRecord) return false;
   const rxId = String(prescription.rxId || "").trim();
@@ -1454,6 +1491,7 @@ function removePrescriptionFromEhr(prescription, patientRecord) {
   );
 }
 
+// Syncs a newly issued prescription and visit note directly into the patient's EHR timeline.
 async function syncIssuedPrescriptionToEhr(prescription, patientRecord) {
   if (!patientRecord || prescription.status !== "Issued") return;
   patientRecord.lastVisit = prescription.issuedDate;
@@ -1483,6 +1521,7 @@ async function syncIssuedPrescriptionToEhr(prescription, patientRecord) {
   await patientRecord.save();
 }
 
+// Creates a new digital prescription draft or issued record and syncs EHR when issued.
 export async function createPrescription(req, res, next) {
   try {
     const { isDraft, patientRecord, fields } = await preparePrescriptionPayload(req.body, res);
@@ -1499,6 +1538,7 @@ export async function createPrescription(req, res, next) {
   }
 }
 
+// Updates an existing prescription draft or issues it with full EHR synchronization.
 export async function updatePrescription(req, res, next) {
   try {
     const existing = await Prescription.findById(req.params.id);
@@ -1549,6 +1589,7 @@ export async function updatePrescription(req, res, next) {
   }
 }
 
+// Deletes a prescription draft and cleans up its linked EHR entry.
 export async function deletePrescription(req, res, next) {
   try {
     const existing = await Prescription.findById(req.params.id);
@@ -1571,6 +1612,7 @@ export async function deletePrescription(req, res, next) {
   }
 }
 
+// Returns patient reviews and average star rating for a specified doctor.
 export async function getDoctorReviews(req, res, next) {
   try {
     const { doctorName = "" } = req.query;
@@ -1596,6 +1638,7 @@ export async function getDoctorReviews(req, res, next) {
   }
 }
 
+// Saves a patient's rating and written review and recalculates the doctor's average score.
 export async function createDoctorReview(req, res, next) {
   try {
     const {
@@ -1656,6 +1699,7 @@ export async function createDoctorReview(req, res, next) {
   }
 }
 
+// Technology: Express.js & Free AI Doctor Service (Symptom Triage & Report Summary)
 export async function aiAssistantChat(req, res, next) {
   try {
     const { message = "", mode = "chat", reportText = "" } = req.body || {};
@@ -1671,6 +1715,7 @@ export async function aiAssistantChat(req, res, next) {
   }
 }
 
+// Technology: Express.js & AI Doctor Ranking Engine (Best Qualified & Reviewed Doctors)
 export async function recommendDoctorsByAi(req, res, next) {
   try {
     const { issue = "", specialty = "" } = req.body || {};
@@ -1725,6 +1770,7 @@ export async function recommendDoctorsByAi(req, res, next) {
   }
 }
 
+// Technology: Express.js & MongoDB Mongoose (Fetch Consultation Room Chat Messages)
 export async function getTeleconsultMessages(req, res, next) {
   try {
     const { roomId = "" } = req.query;
@@ -1740,6 +1786,7 @@ export async function getTeleconsultMessages(req, res, next) {
   }
 }
 
+// Stores a teleconsultation chat message over REST when Socket.IO fallback is needed.
 export async function createTeleconsultMessage(req, res, next) {
   try {
     const { roomId, patientCode = "", doctorName = "", senderRole, senderName, text } = req.body;

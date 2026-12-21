@@ -1,7 +1,11 @@
+"use client";
+
+// Technology: React Portal & Browser Print-to-PDF Viewer
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Printer, X, ShieldCheck } from "lucide-react";
 
+// Formats timestamps into DD-MM-YYYY format for printed prescriptions.
 function formatDdmmyyyy(dateInput) {
   const parsed = dateInput ? new Date(dateInput) : new Date();
   if (Number.isNaN(parsed.getTime())) {
@@ -15,6 +19,7 @@ function formatDdmmyyyy(dateInput) {
   return `${d}-${m}-${parsed.getFullYear()}`;
 }
 
+// Renders a printable checked or unchecked square indicator on E-Prescription PDFs.
 function Checkbox({ checked, label }) {
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 4, marginRight: 12 }}>
@@ -31,6 +36,7 @@ function Checkbox({ checked, label }) {
 export function PrescriptionPdfModal({ prescription, onClose }) {
   useEffect(() => {
     if (!prescription) return;
+    // Closes the full-screen PDF modal when the user presses Escape.
     function onKeyDown(e) {
       if (e.key === "Escape") onClose?.();
     }
@@ -38,7 +44,7 @@ export function PrescriptionPdfModal({ prescription, onClose }) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [prescription, onClose]);
 
-  if (!prescription) return null;
+  if (!prescription || typeof document === "undefined") return null;
 
   const rx = prescription;
   const formattedDate = rx.consultationDateTime || formatDdmmyyyy(rx.createdAt || rx.issuedDate);
@@ -113,30 +119,39 @@ export function PrescriptionPdfModal({ prescription, onClose }) {
             margin: 0 !important;
             padding: 0 !important;
             background: #ffffff !important;
+            width: 100% !important;
             height: auto !important;
+            min-height: 0 !important;
             overflow: visible !important;
             -webkit-print-color-adjust: exact !important;
             print-color-adjust: exact !important;
             color-adjust: exact !important;
           }
-          #root {
+          body > *:not(#vb-rx-fullscreen-overlay) {
             display: none !important;
           }
           #vb-rx-fullscreen-overlay {
             position: static !important;
+            inset: auto !important;
             background: #ffffff !important;
             width: 100% !important;
             height: auto !important;
+            min-height: 0 !important;
             overflow: visible !important;
             display: block !important;
+            margin: 0 !important;
+            padding: 0 !important;
           }
           #vb-rx-toolbar {
             display: none !important;
           }
           #vb-rx-scroll-area {
             padding: 0 !important;
+            margin: 0 !important;
             overflow: visible !important;
             display: block !important;
+            flex: none !important;
+            height: auto !important;
             background: #ffffff !important;
           }
           #vb-rx-print-sheet {

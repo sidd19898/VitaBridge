@@ -1,5 +1,8 @@
+"use client";
+
+// Technology: Next.js App Router, React, Lucide Icons & Consultation Navigation Guard
 import { useEffect, useState } from "react";
-import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "../utils/appNavigation";
 import {
   Calendar,
   Search,
@@ -40,6 +43,7 @@ const DOCTOR_NAV = [
   { to: "/doctor/e-prescriptions", label: "E-Prescriptions", icon: FileText },
 ];
 
+// React UI component (PortalLayout) rendering part of PortalLayout.
 export function PortalLayout({ mode = "patient", consultationLocked = false, children }) {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
@@ -50,16 +54,18 @@ export function PortalLayout({ mode = "patient", consultationLocked = false, chi
   const [notifOpen, setNotifOpen] = useState(false);
   const [navLockNotice, setNavLockNotice] = useState("");
   const [notifications, setNotifications] = useState([]);
-  const [seenNotifIds, setSeenNotifIds] = useState(() => {
+  const [seenNotifIds, setSeenNotifIds] = useState([]);
+  const [hasToken, setHasToken] = useState(false);
+
+  useEffect(() => {
+    setHasToken(Boolean(getAuthToken()));
     try {
       const saved = localStorage.getItem(`vb_seen_notifs_${mode}`);
-      return saved ? JSON.parse(saved) : [];
+      if (saved) setSeenNotifIds(JSON.parse(saved));
     } catch {
-      return [];
+      // Ignore storage errors
     }
-  });
-
-  const hasToken = Boolean(getAuthToken());
+  }, [mode]);
   const userRoles = Array.isArray(user?.roles) && user.roles.length
     ? user.roles
     : user?.role
@@ -111,6 +117,7 @@ export function PortalLayout({ mode = "patient", consultationLocked = false, chi
     const patientCode = user?.patientCode || "VB-2024-8821";
     const query = mode === "doctor" ? { doctorName } : { patientCode };
 
+    // Polls recent appointment updates to populate live unread navbar notifications.
     async function loadNotifs() {
       try {
         const res = await api.getAppointments(query);
@@ -200,6 +207,7 @@ export function PortalLayout({ mode = "patient", consultationLocked = false, chi
 
   const unreadNotifs = notifications.filter((n) => !seenNotifIds.includes(n.id));
 
+  // Marks notification items as read in localStorage for the current portal.
   function markNotifsRead(idsToMark) {
     const merged = Array.from(new Set([...seenNotifIds, ...idsToMark]));
     setSeenNotifIds(merged);
@@ -208,10 +216,6 @@ export function PortalLayout({ mode = "patient", consultationLocked = false, chi
     } catch {
       // Ignore storage quota issues
     }
-  }
-
-  if (wrongPortal) {
-    return null;
   }
 
   const profileRoute = mode === "doctor" ? "/doctor/profile" : "/patient/profile";
@@ -230,11 +234,17 @@ export function PortalLayout({ mode = "patient", consultationLocked = false, chi
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
   }, [consultationLocked]);
 
+  if (wrongPortal) {
+    return null;
+  }
+
+  // Alerts the user when attempting to navigate away before ending an active session.
   function notifyNavLocked() {
     setNavLockNotice("Consultation in progress — end the consultation before switching pages.");
     setTimeout(() => setNavLockNotice(""), 3800);
   }
 
+  // Signs out the active user, clears session tokens, and redirects to the login page.
   function handleLogout() {
     if (consultationLocked) {
       setMenuOpen(false);
@@ -494,6 +504,8 @@ export function PortalLayout({ mode = "patient", consultationLocked = false, chi
 
           <button
             type="button"
+            aria-label={`Open account menu for ${displayName}`}
+            aria-expanded={menuOpen}
             onClick={() => setMenuOpen((prev) => !prev)}
             style={{
               display: "inline-flex",
@@ -512,6 +524,8 @@ export function PortalLayout({ mode = "patient", consultationLocked = false, chi
               <img
                 src={avatarSrc}
                 alt={displayName}
+                width={30}
+                height={30}
                 onError={() => setImgFailed(true)}
                 style={{
                   width: 30,

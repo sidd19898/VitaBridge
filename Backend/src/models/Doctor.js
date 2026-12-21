@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 
+// Technology: MongoDB Mongoose Schema (Doctor Directory, Clinic Location & 3-Tier Fees)
 const doctorSchema = new mongoose.Schema(
   {
     name: { type: String, required: true },

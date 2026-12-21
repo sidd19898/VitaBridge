@@ -1,3 +1,6 @@
+"use client";
+
+// Technology: React Teleconsultation Pre-Join & Physical Clinic Waiting Screens
 import { useEffect, useState } from "react";
 import {
   Activity,
@@ -26,6 +29,7 @@ import {
 } from "lucide-react";
 import { DoctorAvatar } from "./DoctorAvatar";
 
+// React hook monitoring browser camera and microphone availability prior to joining a call.
 function useLiveDeviceCheck() {
   const [status, setStatus] = useState({
     camera: "Checking...",
@@ -39,6 +43,7 @@ function useLiveDeviceCheck() {
   useEffect(() => {
     let cancelled = false;
 
+    // Queries connected browser microphones and webcams for the pre-join hardware check.
     async function inspectDevices() {
       const online = typeof navigator !== "undefined" ? navigator.onLine : true;
       let camReady = true;
@@ -88,6 +93,7 @@ function useLiveDeviceCheck() {
   return status;
 }
 
+// Renders a decorative padlock SVG inside the locked consultation pre-join card.
 function PadlockIllustration() {
   return (
     <svg width="210" height="170" viewBox="0 0 210 170" fill="none" aria-hidden="true">
@@ -115,6 +121,7 @@ function PadlockIllustration() {
   );
 }
 
+// Renders a laptop consultation SVG illustration inside the ready pre-join view.
 function LaptopConsultIllustration() {
   return (
     <svg width="176" height="122" viewBox="0 0 176 122" fill="none" aria-hidden="true">
@@ -160,6 +167,7 @@ const MODE_OPTIONS = [
   },
 ];
 
+// React UI component (TeleconsultLockedView) rendering part of TeleconsultPreJoinViews.
 export function TeleconsultLockedView({
   mode = "patient",
   appointment,
@@ -508,6 +516,7 @@ export function TeleconsultLockedView({
   );
 }
 
+// React UI component (TeleconsultPhysicalView) rendering part of TeleconsultPreJoinViews.
 export function TeleconsultPhysicalView({
   mode = "patient",
   appointment,
@@ -808,6 +817,7 @@ export function TeleconsultPhysicalView({
   );
 }
 
+// React UI component (TeleconsultReadyView) rendering part of TeleconsultPreJoinViews.
 export function TeleconsultReadyView({
   mode = "patient",
   appointment,

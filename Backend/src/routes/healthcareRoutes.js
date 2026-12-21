@@ -1,3 +1,4 @@
+// Technology: Express Router (Doctors, Records, Appointments, AI & Teleconsultation Endpoints)
 import { Router } from "express";
 import {
   getDoctors,

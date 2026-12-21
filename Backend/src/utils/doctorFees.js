@@ -3,6 +3,7 @@
  *   Physical Consultation (highest) > Video Consultation (mid) > Chat Consultation (lowest)
  */
 
+// Technology: JavaScript Fee Validation Helper (Physical > Video > Chat Pricing Rules)
 export function deriveDoctorFees(doc = {}) {
   const baseVideo = Number(doc?.fees?.video || doc?.fee || 500) || 500;
   const physical = Number(doc?.fees?.physical) || baseVideo + 200;
@@ -21,6 +22,7 @@ export function deriveDoctorFees(doc = {}) {
   };
 }
 
+// Technology: JavaScript Input Validator (Checks fee hierarchy on signup/profile save)
 export function validateModeFees({ physicalFee, videoFee, chatFee }) {
   const physical = Number(physicalFee);
   const video = Number(videoFee);
@@ -49,6 +51,7 @@ export function validateModeFees({ physicalFee, videoFee, chatFee }) {
   return { physical, video, chat };
 }
 
+// Returns the matching doctor fee based on Physical, Video, or Chat consultation mode.
 export function getFeeForMode(doc = {}, mode = "Video Consultation") {
   const fees = deriveDoctorFees(doc);
   const lower = String(mode || "").toLowerCase();

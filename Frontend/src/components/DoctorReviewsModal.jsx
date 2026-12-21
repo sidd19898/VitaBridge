@@ -1,8 +1,13 @@
+"use client";
+
+// Technology: React & Express REST API (Doctor Ratings & Patient Reviews)
 import { useEffect, useState } from "react";
 import { CheckCircle2, MessageSquarePlus, Star, X } from "lucide-react";
 import { api } from "../services/api";
 import { DoctorAvatar } from "./DoctorAvatar";
+import { ReviewsSkeleton } from "./Skeleton";
 
+// React UI component (DoctorReviewsModal) rendering part of DoctorReviewsModal.
 export function DoctorReviewsModal({ doctor, user, onClose, onReviewSubmitted }) {
   const [reviews, setReviews] = useState([]);
   const [averageRating, setAverageRating] = useState(doctor?.rating || 4.8);
@@ -16,6 +21,7 @@ export function DoctorReviewsModal({ doctor, user, onClose, onReviewSubmitted })
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
 
+  // Loads verified patient ratings and written reviews for the targeted doctor.
   async function loadReviews() {
     if (!doctor?.name) return;
     setLoading(true);
@@ -38,6 +44,7 @@ export function DoctorReviewsModal({ doctor, user, onClose, onReviewSubmitted })
 
   if (!doctor) return null;
 
+  // Submits the patient's star rating and review comment to the backend API.
   async function handleSubmitReview(e) {
     e.preventDefault();
     if (!comment.trim()) {
@@ -231,7 +238,7 @@ export function DoctorReviewsModal({ doctor, user, onClose, onReviewSubmitted })
           All Patient Reviews ({reviews.length})
         </h4>
         {loading ? (
-          <div style={{ color: "#526a88", fontSize: "0.85rem" }}>Loading reviews...</div>
+          <ReviewsSkeleton count={3} />
         ) : reviews.length === 0 ? (
           <div style={{ color: "#526a88", fontSize: "0.85rem" }}>
             No reviews yet. Be the first patient to review {doctor.name}!

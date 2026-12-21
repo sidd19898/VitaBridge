@@ -1,12 +1,11 @@
 import Appointment from "../models/Appointment.js";
 
+// Escapes special regex characters for exact doctor name matching in queue queries.
 function escapeRegex(value = "") {
   return value.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/**
- * Parse the start time of a slot string like "11:00 AM – 11:30 AM" into minutes since midnight.
- */
+// Technology: JavaScript Time Parser & MongoDB Appointment Queue Helper
 export function parseSlotStartMinutes(timeSlot = "") {
   const match = String(timeSlot).match(/(\d{1,2}):(\d{2})\s*(AM|PM)/i);
   if (!match) return 10 * 60; // fallback 10:00 AM
@@ -32,10 +31,7 @@ export function formatMinutesToTime(totalMinutes) {
   return `${h12}:${String(mins).padStart(2, "0")} ${meridiem}`;
 }
 
-/**
- * Compute recommended time to reach the clinic (or be ready) for a given slot and queue position.
- * Position 1 arrives 15 minutes early for check-in; queued positions get staggered standby times.
- */
+// Technology: JavaScript Queue Helper (Computes clinic arrival/standby time)
 export function computeEstimatedReachTime(timeSlot = "", queuePosition = 1) {
   const startMinutes = parseSlotStartMinutes(timeSlot);
   if (!queuePosition || queuePosition <= 1) {
@@ -63,10 +59,7 @@ export async function getNextAppointmentNumber(doctorName, dateLabel) {
   return existingCount + 1;
 }
 
-/**
- * Recalculate FIFO queue positions for active appointments in a (doctorName, dateLabel, timeSlot) bucket.
- * Automatically promotes the next queued patient to Position #1 when the current holder cancels or is rejected.
- */
+// Technology: MongoDB Mongoose FIFO Queue Engine (Promotes next waiting patient automatically)
 export async function recalculateSlotQueue(doctorName, dateLabel, timeSlot) {
   const regex = new RegExp(`^${escapeRegex(doctorName)}$`, "i");
   const activeList = await Appointment.find({

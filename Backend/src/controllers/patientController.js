@@ -3,6 +3,7 @@ import {
   updateFullPatientProfile,
 } from "../services/profileService.js";
 
+// Technology: Express.js Controller & MongoDB Mongoose (Authenticated Patient Profile)
 export async function getMyPatientProfile(req, res, next) {
   try {
     const profile = await getFullPatientProfile({ userId: req.user._id });
@@ -16,6 +17,7 @@ export async function getMyPatientProfile(req, res, next) {
   }
 }
 
+// Technology: Express.js Controller & MongoDB Mongoose (Update Patient Profile & Allergies)
 export async function updateMyPatientProfile(req, res, next) {
   try {
     const updated = await updateFullPatientProfile({ userId: req.user._id }, req.body);
@@ -29,6 +31,7 @@ export async function updateMyPatientProfile(req, res, next) {
   }
 }
 
+// Loads a patient's combined user and profile record by patient code.
 export async function getPatientProfileByCode(req, res, next) {
   try {
     const profile = await getFullPatientProfile({ patientCode: req.params.code });
@@ -42,6 +45,7 @@ export async function getPatientProfileByCode(req, res, next) {
   }
 }
 
+// Updates a patient's profile and known allergies by patient code.
 export async function updatePatientProfileByCode(req, res, next) {
   try {
     const updated = await updateFullPatientProfile({ patientCode: req.params.code }, req.body);

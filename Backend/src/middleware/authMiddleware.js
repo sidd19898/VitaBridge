@@ -3,9 +3,7 @@ import User from "../models/User.js";
 
 const JWT_SECRET = process.env.JWT_SECRET || "vitabridge-dev-secret";
 
-/**
- * Verify JWT Bearer token and attach active, non-deleted user to req.user.
- */
+// Technology: JSON Web Tokens (JWT) & Express Middleware
 export async function protect(req, res, next) {
   try {
     const authHeader = req.headers.authorization || "";

@@ -1,3 +1,6 @@
+"use client";
+
+// Technology: React Patient Electronic Health Record (EHR) Accordion Timeline
 import { useEffect, useState } from "react";
 import {
   AlertTriangle,
@@ -11,6 +14,7 @@ import {
 } from "lucide-react";
 import { isOwnEhrEntry } from "../utils/doctorUtils";
 import { PaginationControls } from "./PaginationControls";
+import { EhrTimelineSkeleton } from "./Skeleton";
 
 /**
  * Unified clinical timeline displaying Known Allergies + Active Meds banner
@@ -18,6 +22,7 @@ import { PaginationControls } from "./PaginationControls";
  */
 export function UnifiedEhrTimeline({
   record,
+  loading = false,
   editable = false,
   allowDelete = true,
   showAllergyWarning = true,
@@ -45,6 +50,7 @@ export function UnifiedEhrTimeline({
     setPage(1);
   }, [record?.patientCode, record?.medicalHistory?.length, pageSize]);
 
+  if (loading && !record) return <EhrTimelineSkeleton count={pageSize > 0 ? pageSize : 3} />;
   if (!record) return null;
 
   const histories = record.medicalHistory || [];
@@ -57,6 +63,7 @@ export function UnifiedEhrTimeline({
         .join(", ")
     : "None Known";
 
+  // Expands or collapses an individual medical history visit card in the EHR timeline.
   function toggleVisit(key) {
     setExpandedVisits((prev) => ({ ...prev, [key]: !prev[key] }));
   }
@@ -293,6 +300,7 @@ export function UnifiedEhrTimeline({
                           <button
                             type="button"
                             title="Edit entry"
+                            aria-label="Edit medical history entry"
                             onClick={() => onEditEntry?.("medicalHistory", h)}
                             style={{
                               border: "none",
@@ -308,6 +316,7 @@ export function UnifiedEhrTimeline({
                             <button
                               type="button"
                               title="Delete entry"
+                              aria-label="Delete medical history entry"
                               onClick={() => onDeleteEntry("medicalHistory", h)}
                               style={{
                                 border: "none",
@@ -340,6 +349,8 @@ export function UnifiedEhrTimeline({
                       {(!editable || !mine) && (
                         <button
                           type="button"
+                          aria-label={isExpanded ? "Collapse visit details" : "Expand visit details"}
+                          aria-expanded={isExpanded}
                           onClick={() => toggleVisit(key)}
                           style={{
                             border: "none",

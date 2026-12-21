@@ -34,6 +34,7 @@ const LOCAL_AREA_COORDS = [
   { keywords: ["mumbai"], lat: 19.076, lng: 72.8777 },
 ];
 
+// Technology: JavaScript Geospatial Helper (Attaches coordinates and full clinic address)
 export function enrichDoctorLocation(doc) {
   const obj = typeof doc.toObject === "function" ? doc.toObject() : { ...doc };
   const key = (obj.clinic || "").trim().toLowerCase();
@@ -56,6 +57,7 @@ export function enrichDoctorLocation(doc) {
   return obj;
 }
 
+// Computes straight-line distance in kilometers between two latitude/longitude coordinates.
 export function haversineKm(lat1, lng1, lat2, lng2) {
   const toRad = (deg) => (deg * Math.PI) / 180;
   const R = 6371;
@@ -68,6 +70,7 @@ export function haversineKm(lat1, lng1, lat2, lng2) {
   return Number((R * c).toFixed(2));
 }
 
+// Technology: JavaScript Fetch API & OpenStreetMap Nominatim Geocoder (With local fallback)
 export async function geocodeAddressSafe(address = "") {
   const trimmed = String(address || "").trim();
   if (!trimmed) {
@@ -113,6 +116,7 @@ export async function geocodeAddressSafe(address = "") {
   return { lat: 19.1197, lng: 72.8464, label: trimmed, source: "fallback" };
 }
 
+// Technology: JavaScript Fetch API & OSRM Public Routing Engine (Driving distance & route points)
 export async function getRouteAndDistanceSafe(origin, destination) {
   const straightKm = haversineKm(origin.lat, origin.lng, destination.lat, destination.lng);
 

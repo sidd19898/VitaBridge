@@ -1,3 +1,6 @@
+"use client";
+
+// Technology: Framer Motion Page Transition Wrapper
 import { motion } from "framer-motion";
 
 /**

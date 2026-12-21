@@ -1,3 +1,4 @@
+// Technology: Express.js REST API Server, CORS & Mongoose Health Endpoint
 import express from "express";
 import cors from "cors";
 import mongoose from "mongoose";
@@ -32,6 +33,7 @@ app.use(
 app.use(express.json({ limit: "10mb" }));
 app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
+// Technology: Express Route Handler (Health Check & MongoDB Status)
 app.get("/api/health", (_req, res) => {
   const dbStates = ["disconnected", "connected", "connecting", "disconnecting"];
   res.json({

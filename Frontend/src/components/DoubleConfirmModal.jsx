@@ -1,3 +1,6 @@
+"use client";
+
+// Technology: React Two-Step Confirmation Dialog
 import { useEffect, useState } from "react";
 import { AlertTriangle, ShieldCheck } from "lucide-react";
 

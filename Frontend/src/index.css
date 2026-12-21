@@ -10,7 +10,7 @@
   --vb-border: #e1edf5;
   --vb-text: #162b4d;
   --vb-muted: #5b708b;
-  font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--font-inter), "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   color: var(--vb-text);
   background-color: var(--vb-bg);
 }
@@ -32,7 +32,7 @@ h1,
 h2,
 h3,
 h4 {
-  font-family: "Plus Jakarta Sans", "Inter", sans-serif;
+  font-family: var(--font-jakarta), "Plus Jakarta Sans", var(--font-inter), "Inter", sans-serif;
   color: var(--vb-navy);
 }
 

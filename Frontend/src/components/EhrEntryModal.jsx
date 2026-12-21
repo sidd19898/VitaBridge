@@ -1,3 +1,6 @@
+"use client";
+
+// Technology: React Clinical EHR Modal Form
 import { useEffect, useState } from "react";
 
 const SECTION_LABELS = {
@@ -47,6 +50,7 @@ export function EhrEntryModal({ modalState, onClose, onSave, busy = false }) {
   const { mode, section } = modalState;
   const heading = `${mode === "edit" ? "Edit" : "Add"} ${SECTION_LABELS[section] || "EHR Entry"}`;
 
+  // Handles form submission, validates inputs, and sends data to the backend API.
   function handleSubmit(ev) {
     ev.preventDefault();
     if (section === "medicalHistory") {

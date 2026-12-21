@@ -1,3 +1,4 @@
+// Technology: Node.js HTTP Server, Express.js, MongoDB & Socket.IO
 import "dotenv/config";
 import http from "http";
 import app from "./app.js";
@@ -7,6 +8,7 @@ import { attachTeleconsultSocket } from "./realtime/teleconsultSocket.js";
 
 const PORT = process.env.PORT || 5000;
 
+// Technology: Node.js Async Startup (Connects MongoDB, Seeds Demo Data, Starts Express + Socket.IO)
 async function startServer() {
   try {
     await connectDB();

@@ -1,21 +1,33 @@
+"use client";
+
+// Technology: React & VitaBridge REST API (Doctor Request Approval & Queue Management)
 import { useEffect, useState } from "react";
 import { Building2, Calendar, CheckCircle2, Clock, Hash, UserCheck, XCircle } from "lucide-react";
 import { api } from "../services/api";
 import { DoubleConfirmModal } from "./DoubleConfirmModal";
+import { AppointmentListSkeleton } from "./Skeleton";
 
+// React UI component (AppointmentRequestsCard) rendering part of AppointmentRequestsCard.
 export function AppointmentRequestsCard({ doctorName, onAccepted, compactWhenEmpty = false }) {
   const [requests, setRequests] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [pendingAction, setPendingAction] = useState(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState("");
 
+  // Fetches pending booking requests addressed to the active doctor.
   async function loadRequests() {
-    if (!doctorName) return;
+    if (!doctorName) {
+      setLoading(false);
+      return;
+    }
     try {
       const res = await api.getAppointments({ doctorName });
       setRequests(res.data || []);
     } catch {
       // Ignore transient fetch errors
+    } finally {
+      setLoading(false);
     }
   }
 
@@ -25,10 +37,20 @@ export function AppointmentRequestsCard({ doctorName, onAccepted, compactWhenEmp
 
   const pendingList = requests.filter((r) => r.status === "Pending");
 
+  if (loading && requests.length === 0) {
+    if (compactWhenEmpty) return null;
+    return (
+      <div className="vb-card" style={{ padding: "1.1rem 1.25rem", marginBottom: "1.15rem" }}>
+        <AppointmentListSkeleton count={2} />
+      </div>
+    );
+  }
+
   if (compactWhenEmpty && pendingList.length === 0) {
     return null;
   }
 
+  // Opens a two-step confirmation dialog before accepting or rejecting a booking request.
   function promptDecision(req, decision) {
     const isAccept = decision === "Confirmed";
     setPendingAction({
@@ -47,6 +69,7 @@ export function AppointmentRequestsCard({ doctorName, onAccepted, compactWhenEmp
     });
   }
 
+  // Submits confirmed approval or rejection for a pending appointment request.
   async function handleFinalDecision() {
     if (!pendingAction) return;
     setBusy(true);

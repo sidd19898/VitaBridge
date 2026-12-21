@@ -1,3 +1,6 @@
+"use client";
+
+// Technology: React & WebRTC Live Video/Audio Consultation Stage
 import { useState } from "react";
 import {
   Mic,
@@ -87,6 +90,7 @@ export function LiveVideoCallStage({
     ? `${remoteLabel} • Online`
     : remoteLabel;
 
+  // Renders a circular media control button inside the live WebRTC call toolbar.
   function renderDockButton({ icon, label, onClick, activeBg = "rgba(255,255,255,0.16)", danger = false, disabled = false, title }) {
     return (
       <button

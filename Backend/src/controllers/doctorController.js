@@ -5,6 +5,7 @@ import {
   updateFullDoctorProfile,
 } from "../services/profileService.js";
 
+// Technology: Express.js Controller & MongoDB Mongoose (Authenticated Doctor Profile)
 export async function getMyDoctorProfile(req, res, next) {
   try {
     const profile = await getFullDoctorProfile({ userId: req.user._id });
@@ -18,6 +19,7 @@ export async function getMyDoctorProfile(req, res, next) {
   }
 }
 
+// Technology: Express.js Controller & MongoDB Mongoose (Update Doctor Profile & Mode Fees)
 export async function updateMyDoctorProfile(req, res, next) {
   try {
     const updated = await updateFullDoctorProfile({ userId: req.user._id }, req.body);
@@ -31,6 +33,7 @@ export async function updateMyDoctorProfile(req, res, next) {
   }
 }
 
+// Fetches public doctor profile details by email query when no JWT session is active.
 export async function getDoctorProfilePublic(req, res, next) {
   try {
     const profile = await getFullDoctorProfile({ email: req.query.email });
@@ -44,6 +47,7 @@ export async function getDoctorProfilePublic(req, res, next) {
   }
 }
 
+// Updates public doctor profile fields and consultation fees by email.
 export async function updateDoctorProfilePublic(req, res, next) {
   try {
     const updated = await updateFullDoctorProfile({ email: req.body.email }, req.body);
@@ -57,6 +61,7 @@ export async function updateDoctorProfilePublic(req, res, next) {
   }
 }
 
+// Technology: Express.js Controller & MongoDB 2dsphere Geospatial Query (Nearby Clinics)
 export async function getNearbyClinicsAndDoctors(req, res, next) {
   try {
     const lng = Number(req.query.lng ?? 72.8777);

@@ -49,6 +49,7 @@ export const SCHEDULE_X_AND_NDPS_DRUGS = [
   "glutethimide",
 ];
 
+// Checks medicine names against restricted Schedule X / NDPS substances to prevent online prescribing.
 export function findBlockedScheduleXDrug(medicineName = "") {
   const lower = String(medicineName || "").trim().toLowerCase();
   if (!lower) return null;

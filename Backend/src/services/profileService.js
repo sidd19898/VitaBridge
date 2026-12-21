@@ -6,6 +6,7 @@ import PatientRecord from "../models/PatientRecord.js";
 import Doctor from "../models/Doctor.js";
 import { deriveDoctorFees, validateModeFees } from "../utils/doctorFees.js";
 
+// Calculates profile completion percentage based on filled patient contact and health fields.
 export function computePatientCompletion(user, profile) {
   const checks = [
     user?.name,
@@ -23,6 +24,7 @@ export function computePatientCompletion(user, profile) {
   return Math.min(100, Math.max(50, Math.round((filled / checks.length) * 100)));
 }
 
+// Formats a structured address object into a clean comma-separated location string.
 export function formatAddressString(addr) {
   if (!addr) return "";
   if (typeof addr === "string") return addr;
@@ -31,6 +33,7 @@ export function formatAddressString(addr) {
     .join(", ");
 }
 
+// Technology: MongoDB Mongoose (Fetches Combined Patient User, Profile & EHR Record)
 export async function getFullPatientProfile({ userId, patientCode }) {
   const query = userId ? { userId } : { patientCode };
   const profile = await PatientProfile.findOne(query).populate("userId");
@@ -66,6 +69,7 @@ export async function getFullPatientProfile({ userId, patientCode }) {
   };
 }
 
+// Technology: MongoDB Mongoose (Updates Patient Details, Emergency Contact & Known Allergies)
 export async function updateFullPatientProfile({ userId, patientCode }, payload) {
   const query = userId ? { userId } : { patientCode };
   const profile = await PatientProfile.findOne(query);
@@ -150,6 +154,7 @@ export async function updateFullPatientProfile({ userId, patientCode }, payload)
   return getFullPatientProfile({ userId: profile.userId });
 }
 
+// Technology: MongoDB Mongoose (Fetches Combined Doctor User, Clinic & 3-Tier Fees)
 export async function getFullDoctorProfile({ userId, email }) {
   let targetUser = userId ? await User.findById(userId) : null;
   if (!targetUser && email) {
@@ -241,6 +246,7 @@ export async function getFullDoctorProfile({ userId, email }) {
   };
 }
 
+// Technology: MongoDB Mongoose & Fee Validation Helper (Updates Doctor Details & Clinic Info)
 export async function updateFullDoctorProfile({ userId, email }, payload) {
   let targetUser = userId ? await User.findById(userId) : null;
   if (!targetUser && email) {

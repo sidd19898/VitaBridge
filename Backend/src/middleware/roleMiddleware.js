@@ -1,6 +1,4 @@
-/**
- * Authorize routes based on user.roles array (supports multi-role accounts).
- */
+// Technology: Express Role-Based Access Control (RBAC) Middleware
 export function requireRole(...allowedRoles) {
   return (req, res, next) => {
     const userRoles = req.user?.roles || [];

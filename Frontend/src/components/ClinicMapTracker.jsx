@@ -1,5 +1,7 @@
+"use client";
+
+// Technology: React, Leaflet Map Library & OpenStreetMap (Nominatim & OSRM)
 import React, { useEffect, useRef, useState } from "react";
-import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import {
   ExternalLink,
@@ -9,6 +11,7 @@ import {
 } from "lucide-react";
 import { api } from "../services/api";
 
+// React Error Boundary component (MapErrorBoundary) isolating UI rendering failures cleanly.
 class MapErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
@@ -38,6 +41,7 @@ class MapErrorBoundary extends React.Component {
   }
 }
 
+// React UI component (ClinicMapInner) rendering part of ClinicMapTracker.
 function ClinicMapInner({
   doctors = [],
   selectedDoctor = null,
@@ -51,6 +55,8 @@ function ClinicMapInner({
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
   const layerGroupRef = useRef(null);
+  const leafletRef = useRef(null);
+  const [mapReady, setMapReady] = useState(false);
 
   const [patientAddress, setPatientAddress] = useState(patientAddressDefault);
   const [radiusKm, setRadiusKm] = useState("0");
@@ -73,37 +79,50 @@ function ClinicMapInner({
     [activeDoc?.clinic, activeDoc?.city].filter(Boolean).join(", ") ||
     "Apollo Clinic, Andheri, Mumbai";
 
-  // Initialize Leaflet map safely once
+  // Technology: Leaflet Dynamic Client Import (avoids Next.js SSR window errors)
   useEffect(() => {
     if (!mapContainerRef.current || mapRef.current) return;
-    try {
-      const map = L.map(mapContainerRef.current, {
-        center: [clinicLat, clinicLng],
-        zoom: compact ? 14 : 13,
-        zoomControl: true,
-        attributionControl: false,
-      });
+    let cancelled = false;
 
-      L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-        maxZoom: 19,
-      }).addTo(map);
+    // Dynamically loads Leaflet on the client and mounts the interactive OpenStreetMap canvas.
+    async function initMap() {
+      try {
+        const L = (await import("leaflet")).default;
+        if (cancelled || !mapContainerRef.current || mapRef.current) return;
+        leafletRef.current = L;
 
-      const group = L.layerGroup().addTo(map);
-      mapRef.current = map;
-      layerGroupRef.current = group;
+        const map = L.map(mapContainerRef.current, {
+          center: [clinicLat, clinicLng],
+          zoom: compact ? 14 : 13,
+          zoomControl: true,
+          attributionControl: false,
+        });
 
-      setTimeout(() => {
-        try {
-          map.invalidateSize();
-        } catch {
-          // ignore
-        }
-      }, 150);
-    } catch {
-      // Map initialization protected
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          maxZoom: 19,
+        }).addTo(map);
+
+        const group = L.layerGroup().addTo(map);
+        mapRef.current = map;
+        layerGroupRef.current = group;
+        setMapReady(true);
+
+        setTimeout(() => {
+          try {
+            map.invalidateSize();
+          } catch {
+            // ignore
+          }
+        }, 150);
+      } catch {
+        // Map initialization protected
+      }
     }
 
+    initMap();
+
     return () => {
+      cancelled = true;
       if (mapRef.current) {
         try {
           mapRef.current.remove();
@@ -116,11 +135,12 @@ function ClinicMapInner({
     };
   }, []);
 
-  // Re-render markers and route polyline whenever doctors, activeDoc, or trackingInfo changes
+  // Technology: Leaflet Marker & Route Overlay Synchronization
   useEffect(() => {
+    const L = leafletRef.current;
     const map = mapRef.current;
     const group = layerGroupRef.current;
-    if (!map || !group) return;
+    if (!mapReady || !L || !map || !group) return;
 
     try {
       group.clearLayers();
@@ -182,8 +202,9 @@ function ClinicMapInner({
     } catch {
       // Safe fallback
     }
-  }, [doctors, activeDoc?._id, activeDoc?.name, clinicLat, clinicLng, trackingInfo, compact]);
+  }, [mapReady, doctors, activeDoc?._id, activeDoc?.name, clinicLat, clinicLng, trackingInfo, compact]);
 
+  // Calls the backend OSRM route tracker to plot driving distance and polyline to the selected clinic.
   async function runDistanceTrack(overrides = {}) {
     if (!activeDoc) return;
     setTrackingBusy(true);
@@ -211,6 +232,7 @@ function ClinicMapInner({
     }
   }, [activeDoc?._id, activeDoc?.name]);
 
+  // Finds nearby doctors within the chosen kilometer radius from the patient's entered address.
   async function runNearbyDoctorsSearch(overrides = {}) {
     setNearbyBusy(true);
     setGeoNote("");
@@ -390,6 +412,7 @@ function ClinicMapInner({
   );
 }
 
+// React UI component (ClinicMapTracker) rendering part of ClinicMapTracker.
 export function ClinicMapTracker(props) {
   const activeDoc = props.selectedDoctor || props.doctors?.[0];
   const fallbackAddress =

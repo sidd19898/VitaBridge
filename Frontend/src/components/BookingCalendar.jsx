@@ -1,6 +1,10 @@
+"use client";
+
+// Technology: React Interactive Monthly Calendar Picker
 import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
+// Formats a JavaScript Date into local YYYY-MM-DD format for calendar comparisons.
 export function toLocalIsoDate(dateObj = new Date()) {
   const y = dateObj.getFullYear();
   const m = String(dateObj.getMonth() + 1).padStart(2, "0");
@@ -8,6 +12,7 @@ export function toLocalIsoDate(dateObj = new Date()) {
   return `${y}-${m}-${d}`;
 }
 
+// Formats an ISO date into a readable label such as 'Today, Dec 20, 2026' or 'Tomorrow'.
 export function formatAppointmentDateLabel(dateIso = "") {
   if (!dateIso) return "";
   const today = new Date();
@@ -29,6 +34,7 @@ export function formatAppointmentDateLabel(dateIso = "") {
 
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 
+// Interactive monthly calendar component that disables all past dates before today.
 export function BookingCalendar({ selectedIso, onSelect }) {
   const today = useMemo(() => new Date(), []);
   const todayIso = useMemo(() => toLocalIsoDate(today), [today]);
@@ -47,6 +53,7 @@ export function BookingCalendar({ selectedIso, onSelect }) {
     viewYear < today.getFullYear() ||
     (viewYear === today.getFullYear() && viewMonth <= today.getMonth());
 
+  // Navigates the booking calendar grid back by one month.
   function goPrevMonth() {
     if (isCurrentMonthOrEarlier) return;
     if (viewMonth === 0) {
@@ -57,6 +64,7 @@ export function BookingCalendar({ selectedIso, onSelect }) {
     }
   }
 
+  // Navigates the booking calendar grid forward by one month.
   function goNextMonth() {
     if (viewMonth === 11) {
       setViewYear((y) => y + 1);

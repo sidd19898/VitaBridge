@@ -1,5 +1,8 @@
+"use client";
+
+// Technology: Next.js App Router, React & Patient Appointment Queue API
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "../utils/appNavigation";
 import {
   ArrowRight,
   Building2,
@@ -21,6 +24,7 @@ import {
 import { api } from "../services/api";
 import { DoctorAvatar } from "./DoctorAvatar";
 import { PaginationControls } from "./PaginationControls";
+import { AppointmentListSkeleton } from "./Skeleton";
 
 const PAGE_SIZE = 5;
 
@@ -42,6 +46,7 @@ const STATUS_OPTIONS = [
   "Rejected",
 ];
 
+// Extracts up to two uppercase initials for placeholder avatar badges.
 function getInitials(name = "") {
   const parts = String(name).trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "PT";
@@ -49,6 +54,7 @@ function getInitials(name = "") {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+// Returns consistent pastel badge colors for a patient's name.
 function getInitialsStyle(name = "") {
   let hash = 0;
   for (let i = 0; i < name.length; i += 1) {
@@ -57,6 +63,7 @@ function getInitialsStyle(name = "") {
   return INITIALS_PALETTES[Math.abs(hash) % INITIALS_PALETTES.length];
 }
 
+// Maps appointment status into readable badge text and color styles.
 function getStatusBadgeConfig(status = "Pending") {
   switch (status) {
     case "Confirmed":
@@ -95,6 +102,7 @@ function getStatusBadgeConfig(status = "Pending") {
   }
 }
 
+// Selects the matching Lucide icon for Physical, Video, or Chat mode.
 function getModeIcon(mode = "") {
   const lower = String(mode).toLowerCase();
   if (lower.includes("physical") || lower.includes("person")) return Building2;
@@ -102,6 +110,7 @@ function getModeIcon(mode = "") {
   return Video;
 }
 
+// React UI component (PatientAppointmentsListCard) rendering part of PatientAppointmentsListCard.
 export function PatientAppointmentsListCard({
   patientCode = "P00128",
   patientName = "",
@@ -119,6 +128,7 @@ export function PatientAppointmentsListCard({
   const [feedback, setFeedback] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
+  // Fetches the current patient's appointments from the Express API.
   async function loadAppointments() {
     setLoading(true);
     try {
@@ -189,6 +199,7 @@ export function PatientAppointmentsListCard({
     setPage(1);
   }, [search, dateFilter, doctorFilter, statusFilter]);
 
+  // Resets search and filter controls back to their default state.
   function handleClearFilters() {
     setSearch("");
     setDateFilter("ALL");
@@ -197,6 +208,7 @@ export function PatientAppointmentsListCard({
     setPage(1);
   }
 
+  // Cancels an upcoming appointment, processes full refund, and updates queue status.
   async function handleCancel(appt) {
     setBusyId(appt._id);
     setErrorMsg("");
@@ -360,19 +372,7 @@ export function PatientAppointmentsListCard({
       {/* Appointments List */}
       <div style={{ flex: 1, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column", gap: "0.58rem" }}>
         {loading && appointments.length === 0 ? (
-          <div
-            style={{
-              background: "#ffffff",
-              border: "1px solid #e1edf5",
-              borderRadius: 16,
-              padding: "2rem 1.25rem",
-              textAlign: "center",
-              color: "#526a88",
-              fontSize: "0.92rem",
-            }}
-          >
-            Loading your appointments...
-          </div>
+          <AppointmentListSkeleton count={4} />
         ) : pageItems.length === 0 ? (
           <div
             style={{
