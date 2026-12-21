@@ -95,6 +95,8 @@ export function DoctorTelemedicinePage() {
   const [pdfRx, setPdfRx] = useState(null);
   const [sessionSeconds, setSessionSeconds] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [lockOverrides, setLockOverrides] = useState({});
+  const [overrideBusy, setOverrideBusy] = useState(false);
 
   useEffect(() => {
     setLoadingPatients(true);
@@ -190,7 +192,9 @@ export function DoctorTelemedicinePage() {
     initialMode: chosenMode === "chat" ? "chat" : "video",
   });
 
-  const availability = getConsultationAvailability(activeAppt, nowMs);
+  const overrideKey = activeAppt?._id || activePatientCode;
+  const isLocallyOverridden = Boolean(overrideKey && lockOverrides[overrideKey]);
+  const availability = getConsultationAvailability(activeAppt, nowMs, isLocallyOverridden);
   const isSessionEnded =
     activeAppt?.status === "Completed" || Boolean(room.sessionEndedInfo);
 
@@ -231,6 +235,27 @@ export function DoctorTelemedicinePage() {
       })
       .catch(() => {});
   }, [room.sessionEndedInfo]);
+
+  // Allows the doctor to override the scheduled waiting lock and start the consultation anytime.
+  async function handleOverrideWaitingLock() {
+    if (!overrideKey) return;
+    setOverrideBusy(true);
+    setLockOverrides((prev) => ({ ...prev, [overrideKey]: true }));
+    if (activeAppt?._id) {
+      try {
+        const res = await api.updateAppointment(activeAppt._id, {
+          doctorName: currentDoctorName,
+          lockOverridden: true,
+        });
+        if (res.data) {
+          setActiveAppt(res.data);
+        }
+      } catch {
+        // Local override still unlocks doctor's session immediately
+      }
+    }
+    setOverrideBusy(false);
+  }
 
   // Marks the user as joined and opens Chat or starts the WebRTC Video/Audio call.
   async function handleJoinConsultation() {
@@ -529,13 +554,19 @@ export function DoctorTelemedicinePage() {
           countdownHms={availability.countdownHms}
           startTimeLabel={availability.startTimeLabel}
           reason={availability.reason}
+          onOverrideLock={handleOverrideWaitingLock}
+          overrideBusy={overrideBusy}
           headerExtra={patientSelectorControl}
         />
       ) : !hasJoined && !isSessionEnded ? (
         /* Stage 2: Doctor Ready to Join Reference UI */
         <TeleconsultReadyView
           mode="doctor"
-          appointment={activeAppt}
+          appointment={
+            activeAppt
+              ? { ...activeAppt, lockOverridden: Boolean(activeAppt.lockOverridden || isLocallyOverridden) }
+              : activeAppt
+          }
           selectedMode={chosenMode}
           onJoinConsultation={handleJoinConsultation}
           patientName={selectedPatient.name}

@@ -215,12 +215,28 @@ export function TelemedicinePage() {
     return () => clearInterval(t);
   }, [hasJoined, sessionClosed, patientCode]);
 
-  // Countdown tick while locked
+  // Countdown tick + silent appointment refresh while locked so doctor lock override unlocks patient live
   useEffect(() => {
     if (!availability.isLocked) return;
     const t = setInterval(() => setNowMs(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, [availability.isLocked]);
+    const poll = setInterval(() => {
+      api
+        .getAppointments({ patientCode })
+        .then((res) => {
+          const all = res.data || [];
+          const currentName = (user?.name || "").toLowerCase().trim();
+          const mine = currentName
+            ? all.filter((a) => (a.patientName || "").toLowerCase().trim() === currentName)
+            : all;
+          setAppointments(mine);
+        })
+        .catch(() => {});
+    }, 5000);
+    return () => {
+      clearInterval(t);
+      clearInterval(poll);
+    };
+  }, [availability.isLocked, patientCode, user?.name]);
 
   // Session elapsed timer once joined
   useEffect(() => {

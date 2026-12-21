@@ -948,6 +948,17 @@ export async function updateAppointment(req, res, next) {
     }
 
     const { doctorName: _actor, patientCode: _pActor, ...updateFields } = req.body || {};
+
+    if (updateFields.lockOverridden === true) {
+      if (!req.body?.doctorName || normalizeDoctorName(req.body.doctorName) !== normalizeDoctorName(existing.doctorName)) {
+        res.status(403);
+        throw new Error("Access denied: Only the assigned doctor can override the waiting lock.");
+      }
+      updateFields.lockOverridden = true;
+      updateFields.lockOverriddenAt = existing.lockOverriddenAt || new Date();
+      updateFields.lockOverriddenBy = existing.doctorName;
+    }
+
     const leavesQueue = ["Rejected", "Cancelled", "Completed"].includes(updateFields.status);
     if (leavesQueue) {
       updateFields.queuePosition = null;

@@ -23,6 +23,7 @@ import {
   Phone,
   Save,
   ShieldCheck,
+  Unlock,
   Video,
   Wifi,
   XCircle,
@@ -182,6 +183,8 @@ export function TeleconsultLockedView({
   onReschedule,
   onCancel,
   cancelBusy = false,
+  onOverrideLock,
+  overrideBusy = false,
   headerExtra,
 }) {
   const isPending = reason === "pending";
@@ -287,6 +290,28 @@ export function TeleconsultLockedView({
             <p style={{ fontSize: "0.84rem", color: "#526a88", margin: 0 }}>
               Please wait until {startTimeLabel || timeDisplay} to start the session.
             </p>
+            {onOverrideLock && (
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.4rem", marginTop: "0.35rem" }}>
+                <button
+                  type="button"
+                  disabled={overrideBusy}
+                  onClick={onOverrideLock}
+                  className="vb-btn-primary-rect"
+                  style={{
+                    padding: "0.58rem 1.2rem",
+                    fontSize: "0.86rem",
+                    gap: "0.48rem",
+                    opacity: overrideBusy ? 0.65 : 1,
+                  }}
+                >
+                  <Unlock size={15} />
+                  {overrideBusy ? "Unlocking Consultation..." : "Override Lock & Continue Anytime"}
+                </button>
+                <span style={{ fontSize: "0.74rem", color: "#64748b" }}>
+                  Doctor override: start early without waiting for {startTimeLabel || timeDisplay}.
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
@@ -831,6 +856,8 @@ export function TeleconsultReadyView({
   onReschedule,
   onCancel,
   cancelBusy = false,
+  onOverrideLock,
+  overrideBusy = false,
   headerExtra,
 }) {
   const devices = useLiveDeviceCheck();
@@ -963,9 +990,11 @@ export function TeleconsultReadyView({
           <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", flexWrap: "wrap" }}>
             {headerExtra}
             <div style={{ background: "#dcfce7", color: "#0f766e", borderRadius: 12, padding: "0.42rem 0.85rem", display: "flex", alignItems: "center", gap: "0.45rem" }}>
-              <Clock size={16} />
+              {appointment?.lockOverridden ? <Unlock size={16} /> : <Clock size={16} />}
               <div>
-                <div style={{ fontSize: "0.86rem", fontWeight: 800, lineHeight: 1.1 }}>Session Open</div>
+                <div style={{ fontSize: "0.86rem", fontWeight: 800, lineHeight: 1.1 }}>
+                  {appointment?.lockOverridden ? "Lock Overridden · Open" : "Session Open"}
+                </div>
                 <div style={{ fontSize: "0.68rem" }}>{timeDisplay}</div>
               </div>
             </div>

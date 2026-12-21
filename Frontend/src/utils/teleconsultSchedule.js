@@ -78,7 +78,7 @@ export function formatDurationMmSs(totalSeconds = 0) {
 }
 
 // Evaluates whether an appointment is locked, open for joining, or past its window.
-export function getConsultationAvailability(appt, nowMs = Date.now()) {
+export function getConsultationAvailability(appt, nowMs = Date.now(), forceOverride = false) {
   if (!appt) {
     return {
       isLocked: false,
@@ -90,6 +90,17 @@ export function getConsultationAvailability(appt, nowMs = Date.now()) {
   }
 
   const { startMs, startTimeLabel } = parseAppointmentWindow(appt);
+
+  // Doctor explicitly overrode the waiting lock -> open anytime immediately
+  if (forceOverride || appt.lockOverridden) {
+    return {
+      isLocked: false,
+      reason: "overridden",
+      secondsUntilStart: 0,
+      countdownHms: "00:00:00",
+      startTimeLabel,
+    };
+  }
 
   // Future scheduled start or Pending approval -> Consultation Locked
   if (appt.status === "Pending") {
