@@ -3,6 +3,7 @@ import TeleconsultMessage from "../models/TeleconsultMessage.js";
 
 const activeCallsByRoom = new Map();
 const roomSessionModes = new Map();
+const overriddenLocksByRoom = new Map();
 
 // Broadcasts the current list of connected patient and doctor peers in a consultation room.
 function emitRoomPeers(io, roomId) {
@@ -53,6 +54,11 @@ export function attachTeleconsultSocket(httpServer) {
         socket.emit("session-mode", { mode: roomSessionModes.get(roomId) });
       }
 
+      const overridePayload = overriddenLocksByRoom.get(roomId);
+      if (overridePayload) {
+        socket.emit("lock-overridden", overridePayload);
+      }
+
       // Notify existing peers so an already-waiting caller can immediately re-send its WebRTC offer
       socket.to(roomId).emit("peer-joined", {
         socketId: socket.id,
@@ -81,6 +87,36 @@ export function attachTeleconsultSocket(httpServer) {
         activeCallsByRoom.delete(roomId);
       }
       emitRoomPeers(io, roomId);
+    });
+
+    socket.on("lock-overridden", ({ roomId, appointmentId, doctorName }) => {
+      if (!roomId) return;
+      const payload = {
+        roomId,
+        appointmentId: appointmentId || "",
+        overriddenBy: doctorName || socket.data.userName || "Doctor",
+        overriddenAt: new Date().toISOString(),
+      };
+      overriddenLocksByRoom.set(roomId, payload);
+      io.to(roomId).emit("lock-overridden", payload);
+    });
+
+    socket.on("request-offer", ({ roomId }) => {
+      if (!roomId) return;
+      const activeCall = activeCallsByRoom.get(roomId);
+      if (activeCall && activeCall.callerSocketId !== socket.id) {
+        socket.to(activeCall.callerSocketId).emit("renegotiate-request", {
+          targetSocketId: socket.id,
+          userName: socket.data.userName,
+          role: socket.data.role,
+        });
+      } else {
+        socket.to(roomId).emit("renegotiate-request", {
+          targetSocketId: socket.id,
+          userName: socket.data.userName,
+          role: socket.data.role,
+        });
+      }
     });
 
     socket.on("chat-message", async ({ roomId, patientCode, doctorName, senderRole, senderName, text }) => {
@@ -119,6 +155,15 @@ export function attachTeleconsultSocket(httpServer) {
       socket.to(roomId).emit("peer-typing", { senderName, isTyping: Boolean(isTyping) });
     });
 
+    socket.on("media-state", ({ roomId, cameraOff, muted }) => {
+      if (!roomId) return;
+      socket.to(roomId).emit("peer-media-state", {
+        role: socket.data.role || "participant",
+        cameraOff: Boolean(cameraOff),
+        muted: Boolean(muted),
+      });
+    });
+
     socket.on("call-reject", ({ roomId }) => {
       if (!roomId) return;
       activeCallsByRoom.delete(roomId);
@@ -134,6 +179,7 @@ export function attachTeleconsultSocket(httpServer) {
     socket.on("session-ended", async ({ roomId, endedBy, endedByName, appointmentId }) => {
       if (!roomId) return;
       activeCallsByRoom.delete(roomId);
+      overriddenLocksByRoom.delete(roomId);
       try {
         await TeleconsultMessage.deleteMany({ roomId });
       } catch {

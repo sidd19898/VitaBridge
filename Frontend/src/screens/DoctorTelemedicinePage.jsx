@@ -236,11 +236,26 @@ export function DoctorTelemedicinePage() {
       .catch(() => {});
   }, [room.sessionEndedInfo]);
 
+  // Broadcast override immediately via Socket.IO whenever this appointment is already unlocked early
+  useEffect(() => {
+    if (!room.socketConnected || !activeAppt?._id) return;
+    if (activeAppt.lockOverridden || isLocallyOverridden) {
+      room.notifyLockOverridden?.({
+        appointmentId: activeAppt._id,
+        doctorName: currentDoctorName,
+      });
+    }
+  }, [room.socketConnected, activeAppt?._id, activeAppt?.lockOverridden, isLocallyOverridden, currentDoctorName]);
+
   // Allows the doctor to override the scheduled waiting lock and start the consultation anytime.
   async function handleOverrideWaitingLock() {
     if (!overrideKey) return;
     setOverrideBusy(true);
     setLockOverrides((prev) => ({ ...prev, [overrideKey]: true }));
+    room.notifyLockOverridden?.({
+      appointmentId: activeAppt?._id || "",
+      doctorName: currentDoctorName,
+    });
     if (activeAppt?._id) {
       try {
         const res = await api.updateAppointment(activeAppt._id, {
@@ -251,7 +266,7 @@ export function DoctorTelemedicinePage() {
           setActiveAppt(res.data);
         }
       } catch {
-        // Local override still unlocks doctor's session immediately
+        // Local & Socket override still unlocks session immediately
       }
     }
     setOverrideBusy(false);
@@ -259,6 +274,12 @@ export function DoctorTelemedicinePage() {
 
   // Marks the user as joined and opens Chat or starts the WebRTC Video/Audio call.
   async function handleJoinConsultation() {
+    if (activeAppt?.lockOverridden || isLocallyOverridden) {
+      room.notifyLockOverridden?.({
+        appointmentId: activeAppt?._id || "",
+        doctorName: currentDoctorName,
+      });
+    }
     setHasJoined(true);
     if (chosenMode === "chat") {
       room.changeSessionMode?.("chat");

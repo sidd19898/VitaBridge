@@ -1,7 +1,7 @@
 "use client";
 
 // Technology: React & WebRTC Live Video/Audio Consultation Stage
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Mic,
   MicOff,
@@ -38,6 +38,8 @@ export function LiveVideoCallStage({
   leaveLabel = "End Consultation",
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [remoteFrameReady, setRemoteFrameReady] = useState(false);
+  const [localFrameReady, setLocalFrameReady] = useState(false);
 
   const {
     socketConnected,
@@ -51,11 +53,13 @@ export function LiveVideoCallStage({
     screenSharing,
     hasLocalVideo,
     hasRemoteVideo,
+    remoteCameraOff,
     mediaNotice,
     callSeconds,
     localVideoRef,
     remoteVideoRef,
     remoteAudioRef,
+    bindStreams,
     startCall,
     acceptIncomingCall,
     rejectIncomingCall,
@@ -66,8 +70,28 @@ export function LiveVideoCallStage({
     toggleScreenShare,
   } = room;
 
+  useEffect(() => {
+    bindStreams?.();
+  }, [bindStreams, callState, hasRemoteVideo, hasLocalVideo]);
+
+  useEffect(() => {
+    if (!hasRemoteVideo || callState === "idle") {
+      setRemoteFrameReady(false);
+    }
+  }, [hasRemoteVideo, callState]);
+
+  useEffect(() => {
+    if (!hasLocalVideo || cameraOff) {
+      setLocalFrameReady(false);
+    }
+  }, [hasLocalVideo, cameraOff]);
+
   const isCallActive = callState === "connected" || callState === "calling";
   const isAudioCall = callState !== "idle" ? callMode === "audio" : preferredCallMode === "audio";
+  const showLiveRemoteVideo = Boolean(
+    hasRemoteVideo && remoteFrameReady && !remoteCameraOff && !isAudioCall
+  );
+  const showLiveLocalVideo = Boolean(hasLocalVideo && localFrameReady && !cameraOff);
 
   const statusDotColor =
     callState === "connected"
@@ -160,65 +184,87 @@ export function LiveVideoCallStage({
 
       {/* Main Remote Feed */}
       <div style={{ position: "relative", flex: 1, minHeight: 0, overflow: "hidden", background: "#111c2d" }}>
+        <img
+          src={remoteFallbackImg}
+          alt={remoteLabel}
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            objectPosition: "center 20%",
+            filter: isAudioCall ? "brightness(0.75) blur(1px)" : "contrast(1.03) saturate(1.04)",
+            opacity: showLiveRemoteVideo ? 0 : 1,
+            transition: "opacity 0.2s ease",
+            zIndex: 1,
+          }}
+        />
         <video
           ref={remoteVideoRef}
           autoPlay
           playsInline
           muted
+          onLoadedData={(e) => {
+            if (e.currentTarget.videoWidth > 0) setRemoteFrameReady(true);
+            e.currentTarget.play?.().catch(() => {});
+          }}
+          onPlaying={(e) => {
+            if (e.currentTarget.videoWidth > 0) setRemoteFrameReady(true);
+          }}
+          onResize={(e) => {
+            if (e.currentTarget.videoWidth > 0) setRemoteFrameReady(true);
+          }}
           style={{
+            position: "absolute",
+            inset: 0,
             width: "100%",
             height: "100%",
             objectFit: "cover",
-            display: hasRemoteVideo && !isAudioCall ? "block" : "none",
+            opacity: showLiveRemoteVideo ? 1 : 0,
+            transition: "opacity 0.2s ease",
+            zIndex: 2,
           }}
         />
-        {(!hasRemoteVideo || isAudioCall) && (
-          <>
-            <img
-              src={remoteFallbackImg}
-              alt={remoteLabel}
+        {!showLiveRemoteVideo && (isAudioCall || isCallActive) && (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              display: "grid",
+              placeItems: "center",
+              pointerEvents: "none",
+              zIndex: 3,
+            }}
+          >
+            <div
               style={{
-                width: "100%",
-                height: "100%",
-                objectFit: "cover",
-                objectPosition: "center 20%",
-                filter: isAudioCall ? "brightness(0.75) blur(1px)" : "contrast(1.03) saturate(1.04)",
+                background: "rgba(15, 23, 42, 0.72)",
+                backdropFilter: "blur(8px)",
+                border: "1px solid rgba(255,255,255,0.22)",
+                borderRadius: 16,
+                padding: "0.75rem 1.25rem",
+                display: "flex",
+                alignItems: "center",
+                gap: "0.6rem",
+                fontSize: "0.86rem",
+                fontWeight: 700,
               }}
-            />
-            {isAudioCall && (
-              <div
-                style={{
-                  position: "absolute",
-                  inset: 0,
-                  display: "grid",
-                  placeItems: "center",
-                  pointerEvents: "none",
-                }}
-              >
-                <div
-                  style={{
-                    background: "rgba(15, 23, 42, 0.72)",
-                    backdropFilter: "blur(8px)",
-                    border: "1px solid rgba(255,255,255,0.22)",
-                    borderRadius: 16,
-                    padding: "0.75rem 1.25rem",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "0.6rem",
-                    fontSize: "0.86rem",
-                    fontWeight: 700,
-                  }}
-                >
-                  <Phone size={18} color="#34d399" />
-                  <span>
-                    {callState === "connected"
-                      ? `Audio Call Active • ${formatCallDuration(callSeconds)}`
-                      : "Audio Consultation Mode"}
-                  </span>
-                </div>
-              </div>
-            )}
-          </>
+            >
+              {isAudioCall ? <Phone size={18} color="#34d399" /> : <VideoOff size={18} color="#fbbf24" />}
+              <span>
+                {isAudioCall
+                  ? callState === "connected"
+                    ? `Audio Call Active • ${formatCallDuration(callSeconds)}`
+                    : "Audio Consultation Mode"
+                  : remoteCameraOff
+                  ? `${remoteLabel}'s camera is off / audio connected`
+                  : callState === "connected"
+                  ? `Waiting for ${remoteLabel}'s video...`
+                  : `Calling ${remoteLabel}...`}
+              </span>
+            </div>
+          </div>
         )}
 
         {/* Top-Left Live Participant Badge */}
@@ -472,37 +518,53 @@ export function LiveVideoCallStage({
             zIndex: 5,
           }}
         >
+          {cameraOff && isCallActive ? (
+            <div style={{ position: "relative", zIndex: 1, height: "100%", display: "grid", placeItems: "center", color: "#94a3b8", fontSize: "0.74rem", fontWeight: 600 }}>
+              Camera Off
+            </div>
+          ) : (
+            <img
+              src={localFallbackImg}
+              alt={localLabel}
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: "100%",
+                height: "100%",
+                objectFit: "cover",
+                objectPosition: "center 20%",
+                opacity: showLiveLocalVideo ? 0 : 1,
+                zIndex: 1,
+              }}
+            />
+          )}
           <video
             ref={localVideoRef}
             autoPlay
             playsInline
             muted
+            onLoadedData={(e) => {
+              if (e.currentTarget.videoWidth > 0) setLocalFrameReady(true);
+              e.currentTarget.play?.().catch(() => {});
+            }}
+            onPlaying={(e) => {
+              if (e.currentTarget.videoWidth > 0) setLocalFrameReady(true);
+            }}
+            onResize={(e) => {
+              if (e.currentTarget.videoWidth > 0) setLocalFrameReady(true);
+            }}
             style={{
+              position: "absolute",
+              inset: 0,
               width: "100%",
               height: "100%",
               objectFit: "cover",
               transform: screenSharing ? "none" : "scaleX(-1)",
-              display: hasLocalVideo && !cameraOff ? "block" : "none",
+              opacity: showLiveLocalVideo ? 1 : 0,
+              transition: "opacity 0.2s ease",
+              zIndex: 2,
             }}
           />
-          {(!hasLocalVideo || cameraOff) && (
-            cameraOff && isCallActive ? (
-              <div style={{ height: "100%", display: "grid", placeItems: "center", color: "#94a3b8", fontSize: "0.74rem", fontWeight: 600 }}>
-                Camera Off
-              </div>
-            ) : (
-              <img
-                src={localFallbackImg}
-                alt={localLabel}
-                style={{
-                  width: "100%",
-                  height: "100%",
-                  objectFit: "cover",
-                  objectPosition: "center 20%",
-                }}
-              />
-            )
-          )}
           <span
             style={{
               position: "absolute",

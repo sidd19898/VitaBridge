@@ -98,6 +98,7 @@ export function TelemedicinePage() {
   const [endBusy, setEndBusy] = useState(false);
   const [confirmEndTarget, setConfirmEndTarget] = useState(null);
   const [actionFeedback, setActionFeedback] = useState("");
+  const [localLockOverrides, setLocalLockOverrides] = useState({});
 
   // Reschedule modal state
   const [rescheduleTarget, setRescheduleTarget] = useState(null);
@@ -173,7 +174,7 @@ export function TelemedicinePage() {
     selectedDoctorAppt?.mode || location.state?.preferredMode
   );
   const isPhysicalSession = normalizedBookedMode === "physical";
-  const availability = getConsultationAvailability(selectedDoctorAppt, nowMs);
+  const apptOverrideKey = selectedDoctorAppt?._id || "";
 
   const room = useTeleconsultRoom({
     roomId: isPhysicalSession ? "" : roomId,
@@ -183,6 +184,23 @@ export function TelemedicinePage() {
     role: "patient",
     initialMode: chosenMode === "chat" ? "chat" : "video",
   });
+
+  const socketMatchedOverride = Boolean(
+    room.lockOverriddenInfo &&
+      (!room.lockOverriddenInfo.appointmentId ||
+        !selectedDoctorAppt?._id ||
+        room.lockOverriddenInfo.appointmentId === selectedDoctorAppt._id)
+  );
+  const effectiveLockOverridden = Boolean(
+    selectedDoctorAppt?.lockOverridden ||
+      (apptOverrideKey && localLockOverrides[apptOverrideKey]) ||
+      socketMatchedOverride
+  );
+  const availability = getConsultationAvailability(
+    selectedDoctorAppt,
+    nowMs,
+    effectiveLockOverridden
+  );
 
   const sessionClosed =
     selectedDoctorAppt?.status === "Completed" || Boolean(room.sessionEndedInfo);
@@ -245,17 +263,55 @@ export function TelemedicinePage() {
     return () => clearInterval(t);
   }, [hasJoined, sessionClosed]);
 
-  // Auto-enter stage if doctor initiates an incoming call while window is unlocked
+  // Immediately unlock patient UI in real time when doctor overrides the waiting lock over Socket.IO
   useEffect(() => {
-    if (room.callState === "incoming" && !availability.isLocked) {
-      setHasJoined(true);
-      if (room.incomingCall?.callMode === "audio") {
-        setChosenMode("audio");
-      } else {
-        setChosenMode("video");
+    if (!room.lockOverriddenInfo) return;
+    if (apptOverrideKey) {
+      setLocalLockOverrides((prev) => ({ ...prev, [apptOverrideKey]: true }));
+    }
+    setActionFeedback(
+      `${room.lockOverriddenInfo.overriddenBy || activeDoctorName} unlocked the consultation early — you can join now.`
+    );
+    if (room.callState === "idle") {
+      room.requestOffer?.();
+    }
+    api
+      .getAppointments({ patientCode })
+      .then((res) => {
+        const all = res.data || [];
+        const currentName = (user?.name || "").toLowerCase().trim();
+        const mine = currentName
+          ? all.filter((a) => (a.patientName || "").toLowerCase().trim() === currentName)
+          : all;
+        setAppointments(mine);
+      })
+      .catch(() => {});
+  }, [room.lockOverriddenInfo, apptOverrideKey, patientCode, user?.name, activeDoctorName]);
+
+  // Auto-enter stage & unlock immediately if doctor initiates a live WebRTC call
+  useEffect(() => {
+    if (room.callState === "incoming" && !sessionClosed) {
+      const doctorInitiated = room.incomingCall?.callerRole === "doctor";
+      if (!availability.isLocked || doctorInitiated) {
+        if (availability.isLocked && apptOverrideKey) {
+          setLocalLockOverrides((prev) => ({ ...prev, [apptOverrideKey]: true }));
+        }
+        setHasJoined(true);
+        if (room.incomingCall?.callMode === "audio") {
+          setChosenMode("audio");
+        } else {
+          setChosenMode("video");
+        }
       }
     }
-  }, [room.callState, room.incomingCall?.callMode, availability.isLocked]);
+  }, [
+    room.callState,
+    room.incomingCall?.callMode,
+    room.incomingCall?.callerRole,
+    availability.isLocked,
+    sessionClosed,
+    apptOverrideKey,
+  ]);
 
   useEffect(() => {
     if (!room.sessionEndedInfo) return;
@@ -277,7 +333,7 @@ export function TelemedicinePage() {
     }
     setActiveTab("prescription");
     room.changeSessionMode("video");
-    if (selectedDoctorAppt?.status !== "Pending" && !sessionClosed) {
+    if (!sessionClosed) {
       await room.startCall(chosenMode === "audio" ? "audio" : "video");
     }
   }
@@ -638,7 +694,11 @@ export function TelemedicinePage() {
         /* Stage 3: Ready to Start + Booked Mode Confirmation + Device Check */
         <TeleconsultReadyView
           mode="patient"
-          appointment={selectedDoctorAppt}
+          appointment={
+            selectedDoctorAppt
+              ? { ...selectedDoctorAppt, lockOverridden: effectiveLockOverridden }
+              : selectedDoctorAppt
+          }
           selectedMode={chosenMode}
           onJoinConsultation={handleJoinConsultation}
           doctorName={activeDoctorName}

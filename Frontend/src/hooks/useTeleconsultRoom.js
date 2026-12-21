@@ -5,9 +5,27 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
 import { api } from "../services/api";
 
-const ICE_SERVERS = [
-  { urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] },
-];
+function getIceServers() {
+  const servers = [
+    {
+      urls: [
+        "stun:stun.l.google.com:19302",
+        "stun:stun1.l.google.com:19302",
+        "stun:stun2.l.google.com:19302",
+        "stun:stun.cloudflare.com:3478",
+      ],
+    },
+  ];
+  const turnUrl = process.env.NEXT_PUBLIC_TURN_URL;
+  if (turnUrl) {
+    servers.push({
+      urls: turnUrl.split(",").map((u) => u.trim()).filter(Boolean),
+      username: process.env.NEXT_PUBLIC_TURN_USERNAME || undefined,
+      credential: process.env.NEXT_PUBLIC_TURN_CREDENTIAL || undefined,
+    });
+  }
+  return servers;
+}
 
 // Builds a deterministic consultation room ID shared by the patient and doctor.
 export function buildTeleconsultRoomId(patientCode = "P00128", doctorName = "Dr. Meera Sharma") {
@@ -66,9 +84,12 @@ export function useTeleconsultRoom({
   const [screenSharing, setScreenSharing] = useState(false);
   const [hasRemoteVideo, setHasRemoteVideo] = useState(false);
   const [hasLocalVideo, setHasLocalVideo] = useState(false);
+  const [remoteCameraOff, setRemoteCameraOff] = useState(false);
   const [mediaNotice, setMediaNotice] = useState("");
   const [callSeconds, setCallSeconds] = useState(0);
   const [sessionEndedInfo, setSessionEndedInfo] = useState(null);
+  const [lockOverriddenInfo, setLockOverriddenInfo] = useState(null);
+  const pendingLockOverrideRef = useRef(null);
 
   callStateRef.current = callState;
   callModeRef.current = callMode;
@@ -76,21 +97,31 @@ export function useTeleconsultRoom({
 
   const bindVideoAndAudioStreams = useCallback(() => {
     const nextLocal = localStreamRef.current || null;
-    if (localVideoRef.current && localVideoRef.current.srcObject !== nextLocal) {
-      localVideoRef.current.srcObject = nextLocal;
-      localVideoRef.current.play?.().catch(() => {});
+    if (localVideoRef.current) {
+      if (localVideoRef.current.srcObject !== nextLocal) {
+        localVideoRef.current.srcObject = nextLocal;
+      }
+      if (nextLocal && nextLocal.getVideoTracks().length > 0) {
+        localVideoRef.current.play?.().catch(() => {});
+      }
     }
     const nextRemote = remoteStreamRef.current || null;
-    if (remoteVideoRef.current && remoteVideoRef.current.srcObject !== nextRemote) {
-      remoteVideoRef.current.srcObject = nextRemote;
-      remoteVideoRef.current.play?.().catch(() => {});
+    if (remoteVideoRef.current) {
+      if (remoteVideoRef.current.srcObject !== nextRemote) {
+        remoteVideoRef.current.srcObject = nextRemote;
+      }
+      if (nextRemote && nextRemote.getVideoTracks().length > 0) {
+        remoteVideoRef.current.play?.().catch(() => {});
+      }
     }
     if (remoteAudioRef.current) {
       if (remoteAudioRef.current.srcObject !== nextRemote) {
         remoteAudioRef.current.srcObject = nextRemote;
       }
       remoteAudioRef.current.muted = speakerMutedRef.current;
-      remoteAudioRef.current.play?.().catch(() => {});
+      if (nextRemote && nextRemote.getAudioTracks().length > 0) {
+        remoteAudioRef.current.play?.().catch(() => {});
+      }
     }
   }, []);
 
@@ -100,6 +131,7 @@ export function useTeleconsultRoom({
         pcRef.current.onicecandidate = null;
         pcRef.current.ontrack = null;
         pcRef.current.onconnectionstatechange = null;
+        pcRef.current.oniceconnectionstatechange = null;
         pcRef.current.close();
       } catch {
         // Ignore close errors
@@ -118,6 +150,7 @@ export function useTeleconsultRoom({
     pendingOfferRef.current = null;
     setHasRemoteVideo(false);
     setHasLocalVideo(false);
+    setRemoteCameraOff(false);
     setScreenSharing(false);
     setCallState("idle");
     setIncomingCall(null);
@@ -133,70 +166,118 @@ export function useTeleconsultRoom({
       setMediaNotice("Browser camera/mic API requires HTTPS or localhost.");
       return null;
     }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: requestedMode === "video" ? { facingMode: "user" } : false,
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
-      setMediaNotice("");
-      setHasLocalVideo(stream.getVideoTracks().length > 0);
-      setCameraOff(requestedMode !== "video");
-      return stream;
-    } catch {
-      if (requestedMode === "video") {
-        try {
-          const audioOnly = await navigator.mediaDevices.getUserMedia({
-            audio: { echoCancellation: true, noiseSuppression: true },
-          });
-          setMediaNotice("Camera busy or unavailable — connected with microphone audio.");
-          setHasLocalVideo(false);
-          setCameraOff(true);
-          return audioOnly;
-        } catch {
-          // Fall through
-        }
+    const attempts =
+      requestedMode === "video"
+        ? [
+            {
+              video: { facingMode: "user" },
+              audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+            },
+            { video: true, audio: true },
+          ]
+        : [
+            {
+              video: false,
+              audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+            },
+          ];
+
+    for (const constraints of attempts) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia(constraints);
+        const hasVid = stream.getVideoTracks().length > 0;
+        setMediaNotice("");
+        setHasLocalVideo(hasVid);
+        setCameraOff(!hasVid);
+        socketRef.current?.emit("media-state", {
+          roomId,
+          cameraOff: !hasVid,
+          muted: false,
+        });
+        return stream;
+      } catch {
+        // try next constraint set
       }
-      setMediaNotice("No camera/mic permission — receiving remote media only.");
-      setHasLocalVideo(false);
-      setCameraOff(true);
-      return null;
     }
+
+    if (requestedMode === "video") {
+      try {
+        const audioOnly = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true },
+        });
+        setMediaNotice("Camera busy or unavailable — connected with microphone audio.");
+        setHasLocalVideo(false);
+        setCameraOff(true);
+        socketRef.current?.emit("media-state", {
+          roomId,
+          cameraOff: true,
+          muted: false,
+        });
+        return audioOnly;
+      } catch {
+        // Fall through
+      }
+    }
+    setMediaNotice("No camera/mic permission — receiving remote media only.");
+    setHasLocalVideo(false);
+    setCameraOff(true);
+    socketRef.current?.emit("media-state", {
+      roomId,
+      cameraOff: true,
+      muted: true,
+    });
+    return null;
   }
 
   // Initializes an RTCPeerConnection with STUN servers and attaches ICE/track handlers.
-  function createPeerConnection(targetRoomId) {
+  function createPeerConnection(targetRoomId, targetMode = "video") {
     if (pcRef.current) {
       try {
         pcRef.current.onicecandidate = null;
         pcRef.current.ontrack = null;
         pcRef.current.onconnectionstatechange = null;
+        pcRef.current.oniceconnectionstatechange = null;
         pcRef.current.close();
       } catch {
         // Ignore close errors
       }
     }
 
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
-    const remoteStream = new MediaStream();
-    remoteStreamRef.current = remoteStream;
+    const pc = new RTCPeerConnection({ iceServers: getIceServers() });
+    remoteStreamRef.current = new MediaStream();
 
     pc.ontrack = (event) => {
-      if (event.streams?.length) {
-        event.streams[0].getTracks().forEach((track) => {
-          if (!remoteStream.getTracks().some((t) => t.id === track.id)) {
-            remoteStream.addTrack(track);
-          }
-        });
-      } else if (event.track) {
-        if (!remoteStream.getTracks().some((t) => t.id === event.track.id)) {
-          remoteStream.addTrack(event.track);
+      const incomingTracks = event.streams?.length
+        ? event.streams[0].getTracks()
+        : event.track
+        ? [event.track]
+        : [];
+      const existing = remoteStreamRef.current ? remoteStreamRef.current.getTracks() : [];
+      const mergedMap = new Map();
+      existing.forEach((t) => mergedMap.set(t.id, t));
+      incomingTracks.forEach((t) => mergedMap.set(t.id, t));
+
+      const freshStream = new MediaStream(Array.from(mergedMap.values()));
+      remoteStreamRef.current = freshStream;
+
+      const videoTracks = freshStream.getVideoTracks();
+      videoTracks.forEach((vTrack) => {
+        if (!vTrack.muted && vTrack.readyState === "live") {
+          setHasRemoteVideo(true);
         }
-      }
-      if (remoteStream.getVideoTracks().length > 0) {
+        vTrack.onunmute = () => {
+          setHasRemoteVideo(true);
+          setRemoteCameraOff(false);
+          bindVideoAndAudioStreams();
+        };
+        vTrack.onended = () => {
+          const anyLive = remoteStreamRef.current
+            ?.getVideoTracks?.()
+            .some((t) => t.readyState === "live");
+          setHasRemoteVideo(Boolean(anyLive));
+        };
+      });
+      if (videoTracks.length > 0 && videoTracks.some((t) => !t.muted && t.readyState === "live")) {
         setHasRemoteVideo(true);
       }
       bindVideoAndAudioStreams();
@@ -211,20 +292,44 @@ export function useTeleconsultRoom({
       }
     };
 
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === "connected") {
+    const syncConnectionState = () => {
+      const connState = pc.connectionState;
+      const iceState = pc.iceConnectionState;
+      if (
+        connState === "connected" ||
+        iceState === "connected" ||
+        iceState === "completed"
+      ) {
         setCallState("connected");
-      } else if (pc.connectionState === "failed" || pc.connectionState === "closed") {
+        setMediaNotice((prev) =>
+          prev?.startsWith("Network connection interrupted") ? "" : prev
+        );
+      } else if (connState === "failed" || iceState === "failed") {
+        setMediaNotice("Network connection interrupted — retrying media handshake...");
+        try {
+          pc.restartIce?.();
+        } catch {
+          // ignore restartIce errors on unsupported browsers
+        }
+      } else if (connState === "closed") {
         cleanupPeerConnection();
       }
     };
 
-    if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach((track) => {
-        pc.addTrack(track, localStreamRef.current);
-      });
-    } else {
+    pc.onconnectionstatechange = syncConnectionState;
+    pc.oniceconnectionstatechange = syncConnectionState;
+
+    const localTracks = localStreamRef.current?.getTracks?.() || [];
+    const hasLocalAudioTrack = localTracks.some((t) => t.kind === "audio");
+    const hasLocalVideoTrack = localTracks.some((t) => t.kind === "video");
+
+    localTracks.forEach((track) => {
+      pc.addTrack(track, localStreamRef.current);
+    });
+    if (targetMode === "video" && !hasLocalVideoTrack) {
       pc.addTransceiver("video", { direction: "recvonly" });
+    }
+    if (!hasLocalAudioTrack) {
       pc.addTransceiver("audio", { direction: "recvonly" });
     }
 
@@ -238,7 +343,7 @@ export function useTeleconsultRoom({
     if (!localStreamRef.current) {
       localStreamRef.current = await acquireMedia(targetMode);
     }
-    const pc = createPeerConnection(targetRoomId);
+    const pc = createPeerConnection(targetRoomId, targetMode);
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     socketRef.current.emit("webrtc-offer", {
@@ -247,18 +352,19 @@ export function useTeleconsultRoom({
       callerName: userName,
       callMode: targetMode,
     });
-  }, [userName]);
+    bindVideoAndAudioStreams();
+  }, [userName, bindVideoAndAudioStreams]);
 
   const answerOffer = useCallback(async (targetRoomId, offer, mode) => {
     if (!targetRoomId || !socketRef.current || !offer) return;
     if (!localStreamRef.current) {
       localStreamRef.current = await acquireMedia(mode || "video");
     }
-    const pc = createPeerConnection(targetRoomId);
+    const pc = createPeerConnection(targetRoomId, mode || "video");
     await pc.setRemoteDescription(new RTCSessionDescription(offer));
 
     for (const candidate of pendingIceRef.current) {
-      await pc.addIceCandidate(new RTCIceCandidate(candidate));
+      await pc.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
     }
     pendingIceRef.current = [];
 
@@ -268,7 +374,11 @@ export function useTeleconsultRoom({
     socketRef.current.emit("webrtc-answer", { roomId: targetRoomId, answer });
     setIncomingCall(null);
     pendingOfferRef.current = null;
-    setCallState("connected");
+    const alreadyConnected =
+      pc.connectionState === "connected" ||
+      pc.iceConnectionState === "connected" ||
+      pc.iceConnectionState === "completed";
+    setCallState(alreadyConnected ? "connected" : "calling");
     bindVideoAndAudioStreams();
   }, [bindVideoAndAudioStreams]);
 
@@ -311,6 +421,13 @@ export function useTeleconsultRoom({
         role,
         preferredMode: initialMode === "chat" ? "chat" : "video",
       });
+      if (pendingLockOverrideRef.current?.roomId === roomId) {
+        socket.emit("lock-overridden", pendingLockOverrideRef.current);
+      }
+    });
+
+    socket.on("lock-overridden", (payload) => {
+      setLockOverriddenInfo(payload || { overriddenAt: new Date().toISOString() });
     });
 
     socket.on("session-mode", ({ mode }) => {
@@ -338,6 +455,10 @@ export function useTeleconsultRoom({
 
     socket.on("peer-typing", ({ senderName, isTyping }) => {
       setTypingUser(isTyping ? senderName || "Peer" : "");
+    });
+
+    socket.on("peer-media-state", ({ cameraOff: peerCamOff }) => {
+      setRemoteCameraOff(Boolean(peerCamOff));
     });
 
     // If we are already calling and peer just joined/reconnected, re-send fresh WebRTC offer
@@ -375,6 +496,7 @@ export function useTeleconsultRoom({
 
       setIncomingCall({
         callerName: callerName || "Remote Participant",
+        callerRole: callerRole || "doctor",
         callMode: incomingMode || "video",
       });
       setCallState("incoming");
@@ -385,10 +507,16 @@ export function useTeleconsultRoom({
         if (pcRef.current && answer) {
           await pcRef.current.setRemoteDescription(new RTCSessionDescription(answer));
           for (const candidate of pendingIceRef.current) {
-            await pcRef.current.addIceCandidate(new RTCIceCandidate(candidate));
+            await pcRef.current.addIceCandidate(new RTCIceCandidate(candidate)).catch(() => {});
           }
           pendingIceRef.current = [];
-          setCallState("connected");
+          const connectedAlready =
+            pcRef.current.connectionState === "connected" ||
+            pcRef.current.iceConnectionState === "connected" ||
+            pcRef.current.iceConnectionState === "completed";
+          if (connectedAlready) {
+            setCallState("connected");
+          }
           bindVideoAndAudioStreams();
         }
       } catch (err) {
@@ -421,10 +549,13 @@ export function useTeleconsultRoom({
     socket.on("session-ended", (payload) => {
       cleanupPeerConnection();
       setMessages([]);
+      setLockOverriddenInfo(null);
+      pendingLockOverrideRef.current = null;
       setSessionEndedInfo(payload || { endedAt: new Date().toISOString() });
     });
 
     setSessionEndedInfo(null);
+    setLockOverriddenInfo(null);
 
     api
       .getTeleconsultMessages(roomId)
@@ -479,10 +610,33 @@ export function useTeleconsultRoom({
     cleanupPeerConnection();
   }
 
+  // Broadcasts doctor's early-unlock override immediately over Socket.IO so the patient unlocks live.
+  function notifyLockOverridden(payload = {}) {
+    if (!roomId) return;
+    const msg = {
+      roomId,
+      appointmentId: payload.appointmentId || "",
+      doctorName: payload.doctorName || userName || "Doctor",
+    };
+    pendingLockOverrideRef.current = msg;
+    setLockOverriddenInfo({ ...msg, overriddenAt: new Date().toISOString() });
+    if (socketRef.current?.connected) {
+      socketRef.current.emit("lock-overridden", msg);
+    }
+  }
+
+  // Requests an active caller in the room to re-send its WebRTC offer cleanly if needed.
+  function requestOffer() {
+    if (!roomId || !socketRef.current?.connected) return;
+    socketRef.current.emit("request-offer", { roomId });
+  }
+
   // Ends the meeting for both peers over Socket.IO and clears active room chat messages.
   function notifySessionEnded(payload = {}) {
     endCall();
     setMessages([]);
+    setLockOverriddenInfo(null);
+    pendingLockOverrideRef.current = null;
     const info = {
       roomId,
       endedBy: payload.endedBy || role,
@@ -537,6 +691,11 @@ export function useTeleconsultRoom({
           track.enabled = !next;
         });
       }
+      socketRef.current?.emit("media-state", {
+        roomId,
+        cameraOff: next,
+        muted,
+      });
       return next;
     });
   }
@@ -769,15 +928,20 @@ export function useTeleconsultRoom({
     screenSharing,
     hasLocalVideo,
     hasRemoteVideo,
+    remoteCameraOff,
     mediaNotice,
     callSeconds,
     localVideoRef,
     remoteVideoRef,
     remoteAudioRef,
+    bindStreams: bindVideoAndAudioStreams,
     startCall,
     acceptIncomingCall,
     rejectIncomingCall,
     endCall,
+    notifyLockOverridden,
+    lockOverriddenInfo,
+    requestOffer,
     notifySessionEnded,
     sessionEndedInfo,
     toggleMute,
