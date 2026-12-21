@@ -28,6 +28,19 @@ import { DoctorAvatar } from "../components/DoctorAvatar";
 import { LiveVideoCallStage } from "../components/LiveVideoCallStage";
 import { PrescriptionPdfModal } from "../components/PrescriptionPdfModal";
 import { PaginationControls } from "../components/PaginationControls";
+import { TeleconsultStageSkeleton } from "../components/Skeleton";
+import {
+  BOOKING_TIME_SLOTS,
+  CUSTOM_SLOT_OPTION,
+  buildCustomSlotLabel,
+  findConflictingBooking,
+  findNextAvailableSlot,
+  formatMinutes24h,
+  getCurrentLocalMinutes,
+  getTomorrowIso,
+  isSlotInPast,
+  parseSlotRange,
+} from "../utils/bookingSlots";
 import {
   TeleconsultLockedView,
   TeleconsultPhysicalView,
@@ -64,6 +77,7 @@ export function TelemedicinePage() {
   const navigate = useNavigate();
 
   const [appointments, setAppointments] = useState([]);
+  const [loadingAppts, setLoadingAppts] = useState(true);
   const [doctors, setDoctors] = useState([]);
   const [patientRecord, setPatientRecord] = useState(null);
   const [patientPrescriptions, setPatientPrescriptions] = useState([]);
@@ -88,16 +102,20 @@ export function TelemedicinePage() {
   // Reschedule modal state
   const [rescheduleTarget, setRescheduleTarget] = useState(null);
   const [rescheduleDateIso, setRescheduleDateIso] = useState(() => toLocalIsoDate(new Date()));
-  const [rescheduleSlot, setRescheduleSlot] = useState("11:00 AM – 11:30 AM");
+  const [rescheduleSlot, setRescheduleSlot] = useState(BOOKING_TIME_SLOTS[0]);
+  const [rescheduleSlotMode, setRescheduleSlotMode] = useState("preset");
+  const [rescheduleCustomTime, setRescheduleCustomTime] = useState("10:00");
   const [rescheduleBookedSlots, setRescheduleBookedSlots] = useState([]);
   const [rescheduleReason, setRescheduleReason] = useState("");
   const [rescheduleBusy, setRescheduleBusy] = useState(false);
   const [rescheduleError, setRescheduleError] = useState("");
+  const [rescheduleNextOffer, setRescheduleNextOffer] = useState("");
 
   const patientCode = user?.patientCode || "P00128";
 
   // Fetches the current patient's appointments from the Express API.
   function loadAppointments() {
+    setLoadingAppts(true);
     api
       .getAppointments({ patientCode })
       .then((res) => {
@@ -108,7 +126,8 @@ export function TelemedicinePage() {
           : all;
         setAppointments(mine);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setLoadingAppts(false));
   }
 
   useEffect(() => {
@@ -266,12 +285,27 @@ export function TelemedicinePage() {
     }
   }
 
+  function applyRescheduleSlotChoice(slotLabel) {
+    if (!slotLabel) return;
+    setRescheduleError("");
+    setRescheduleNextOffer("");
+    if (BOOKING_TIME_SLOTS.includes(slotLabel)) {
+      setRescheduleSlotMode("preset");
+      setRescheduleSlot(slotLabel);
+    } else {
+      const range = parseSlotRange(slotLabel);
+      setRescheduleSlotMode("custom");
+      if (range) setRescheduleCustomTime(formatMinutes24h(range.startMinutes));
+      setRescheduleSlot(slotLabel);
+    }
+  }
+
   useEffect(() => {
     if (!rescheduleTarget) {
       setRescheduleBookedSlots([]);
       return;
     }
-    const SLOTS = ["11:00 AM – 11:30 AM", "4:00 PM – 4:30 PM", "6:30 PM – 7:00 PM"];
+    const now = new Date();
     api
       .getAppointmentQueueSummary({
         doctorName: rescheduleTarget.doctorName,
@@ -282,9 +316,33 @@ export function TelemedicinePage() {
       .then((res) => {
         const booked = res.data?.bookedSlots || [];
         setRescheduleBookedSlots(booked);
-        if (!rescheduleSlot || booked.includes(rescheduleSlot)) {
-          const open = SLOTS.find((s) => !booked.includes(s));
-          setRescheduleSlot(open || "");
+        if (
+          rescheduleSlotMode === "preset" &&
+          (!rescheduleSlot ||
+            findConflictingBooking(rescheduleSlot, booked) ||
+            isSlotInPast(rescheduleSlot, rescheduleDateIso, now))
+        ) {
+          const open = BOOKING_TIME_SLOTS.find(
+            (s) => !findConflictingBooking(s, booked) && !isSlotInPast(s, rescheduleDateIso, now)
+          );
+          if (open) {
+            setRescheduleSlot(open);
+          } else {
+            const nextCustom = findNextAvailableSlot(
+              BOOKING_TIME_SLOTS[0],
+              booked,
+              rescheduleDateIso,
+              now
+            );
+            if (nextCustom) {
+              const range = parseSlotRange(nextCustom);
+              setRescheduleSlotMode("custom");
+              if (range) setRescheduleCustomTime(formatMinutes24h(range.startMinutes));
+              setRescheduleSlot(nextCustom);
+            } else {
+              setRescheduleSlot("");
+            }
+          }
         }
       })
       .catch(() => setRescheduleBookedSlots([]));
@@ -293,21 +351,55 @@ export function TelemedicinePage() {
   // Opens the free rescheduling modal pre-populated with available future slots.
   function openRescheduleModal(appt) {
     if (!appt) return;
+    const initialSlot = appt.timeSlot || BOOKING_TIME_SLOTS[0];
     setRescheduleTarget(appt);
     setRescheduleDateIso(
       appt.dateIso && appt.dateIso >= toLocalIsoDate(new Date())
         ? appt.dateIso
         : toLocalIsoDate(new Date())
     );
-    setRescheduleSlot(appt.timeSlot || "11:00 AM – 11:30 AM");
+    applyRescheduleSlotChoice(initialSlot);
     setRescheduleReason("");
     setRescheduleError("");
+    setRescheduleNextOffer("");
   }
 
   // Reschedules an appointment to a future open slot with required reason and no extra charge.
   async function handleConfirmReschedule(e) {
     e.preventDefault();
     if (!rescheduleTarget) return;
+    const now = new Date();
+    if (!rescheduleSlot || isSlotInPast(rescheduleSlot, rescheduleDateIso, now)) {
+      const nextOpen = findNextAvailableSlot(
+        rescheduleSlot || BOOKING_TIME_SLOTS[0],
+        rescheduleBookedSlots,
+        rescheduleDateIso,
+        now
+      );
+      setRescheduleNextOffer(nextOpen);
+      setRescheduleError(
+        nextOpen
+          ? `${rescheduleSlot || "Selected time"} has already passed. Next available upcoming slot: ${nextOpen}.`
+          : "Selected time has already passed. Please pick an upcoming time or another date."
+      );
+      return;
+    }
+    const conflict = findConflictingBooking(rescheduleSlot, rescheduleBookedSlots);
+    if (conflict) {
+      const nextOpen = findNextAvailableSlot(
+        rescheduleSlot || BOOKING_TIME_SLOTS[0],
+        rescheduleBookedSlots,
+        rescheduleDateIso,
+        now
+      );
+      setRescheduleNextOffer(nextOpen);
+      setRescheduleError(
+        nextOpen
+          ? `${rescheduleSlot} conflicts with ${conflict}. Next available slot: ${nextOpen}.`
+          : "Selected slot is already booked. Please choose an available slot or date."
+      );
+      return;
+    }
     if (!rescheduleReason.trim()) {
       setRescheduleError("Please enter a reason for rescheduling.");
       return;
@@ -330,6 +422,9 @@ export function TelemedicinePage() {
       );
       setTimeout(() => setActionFeedback(""), 7000);
     } catch (err) {
+      if (err.data?.nextAvailableSlot) {
+        setRescheduleNextOffer(err.data.nextAvailableSlot);
+      }
       setRescheduleError(err.message || "Could not reschedule appointment.");
     } finally {
       setRescheduleBusy(false);
@@ -447,8 +542,10 @@ export function TelemedicinePage() {
         </div>
       )}
 
-      {/* Stage 1: No Upcoming/Selected Appointment */}
-      {!selectedDoctorAppt ? (
+      {/* Stage 1: Loading or No Upcoming/Selected Appointment */}
+      {loadingAppts && appointments.length === 0 ? (
+        <TeleconsultStageSkeleton />
+      ) : !selectedDoctorAppt ? (
         <div
           className="vb-card"
           style={{
@@ -940,37 +1037,159 @@ export function TelemedicinePage() {
               <label style={{ display: "block", fontSize: "0.83rem", fontWeight: 700, marginBottom: 5, color: "#0C2454" }}>
                 Select New Date
               </label>
-              <BookingCalendar selectedIso={rescheduleDateIso} onSelect={setRescheduleDateIso} />
+              <BookingCalendar
+                selectedIso={rescheduleDateIso}
+                onSelect={(iso) => {
+                  setRescheduleDateIso(iso);
+                  setRescheduleSlotMode("preset");
+                  setRescheduleSlot(BOOKING_TIME_SLOTS[0]);
+                  setRescheduleError("");
+                  setRescheduleNextOffer("");
+                }}
+              />
             </div>
 
             <div style={{ marginBottom: "0.85rem" }}>
               <label style={{ display: "block", fontSize: "0.83rem", fontWeight: 700, marginBottom: 5, color: "#0C2454" }}>
                 Select New Time Slot
               </label>
-              <select
-                value={rescheduleSlot}
-                onChange={(e) => {
-                  setRescheduleError("");
-                  setRescheduleSlot(e.target.value);
-                }}
-                style={{ width: "100%", padding: "0.6rem 0.75rem", borderRadius: 10, border: "1px solid #cbdbe8" }}
-              >
-                {(() => {
-                  const SLOTS = ["11:00 AM – 11:30 AM", "4:00 PM – 4:30 PM", "6:30 PM – 7:00 PM"];
-                  const open = SLOTS.filter((s) => !rescheduleBookedSlots.includes(s));
-                  if (open.length === 0) {
-                    return <option value="">All slots booked for this date</option>;
-                  }
-                  return SLOTS.map((slot) => {
-                    const booked = rescheduleBookedSlots.includes(slot);
-                    return (
-                      <option key={slot} value={slot} disabled={booked}>
-                        {booked ? `${slot} (Already Booked)` : slot}
-                      </option>
-                    );
-                  });
-                })()}
-              </select>
+              {(() => {
+                const now = new Date();
+                const conflict = findConflictingBooking(rescheduleSlot, rescheduleBookedSlots);
+                const pastSlot = Boolean(
+                  rescheduleSlot && isSlotInPast(rescheduleSlot, rescheduleDateIso, now)
+                );
+                const nextOpen = findNextAvailableSlot(
+                  rescheduleSlot || BOOKING_TIME_SLOTS[0],
+                  rescheduleBookedSlots,
+                  rescheduleDateIso,
+                  now
+                );
+                const minTime24 =
+                  rescheduleDateIso === toLocalIsoDate(now)
+                    ? formatMinutes24h(Math.min(23 * 60 + 59, getCurrentLocalMinutes(now) + 1))
+                    : undefined;
+                return (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
+                    <select
+                      value={rescheduleSlotMode === "custom" ? CUSTOM_SLOT_OPTION : rescheduleSlot}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setRescheduleError("");
+                        setRescheduleNextOffer("");
+                        if (val === CUSTOM_SLOT_OPTION) {
+                          setRescheduleSlotMode("custom");
+                          const candidate = buildCustomSlotLabel(rescheduleCustomTime, 30);
+                          if (
+                            candidate &&
+                            !findConflictingBooking(candidate, rescheduleBookedSlots) &&
+                            !isSlotInPast(candidate, rescheduleDateIso, now)
+                          ) {
+                            setRescheduleSlot(candidate);
+                          } else {
+                            const openNext = findNextAvailableSlot(
+                              candidate || BOOKING_TIME_SLOTS[0],
+                              rescheduleBookedSlots,
+                              rescheduleDateIso,
+                              now
+                            );
+                            if (openNext) {
+                              const range = parseSlotRange(openNext);
+                              if (range) setRescheduleCustomTime(formatMinutes24h(range.startMinutes));
+                              setRescheduleSlot(openNext);
+                            } else {
+                              setRescheduleSlot(candidate);
+                            }
+                          }
+                        } else {
+                          setRescheduleSlotMode("preset");
+                          setRescheduleSlot(val);
+                        }
+                      }}
+                      style={{ width: "100%", padding: "0.6rem 0.75rem", borderRadius: 10, border: "1px solid #cbdbe8" }}
+                    >
+                      {BOOKING_TIME_SLOTS.map((slot) => {
+                        const booked = Boolean(findConflictingBooking(slot, rescheduleBookedSlots));
+                        const passed = isSlotInPast(slot, rescheduleDateIso, now);
+                        return (
+                          <option key={slot} value={slot} disabled={booked || passed}>
+                            {booked
+                              ? `${slot} (Already Booked)`
+                              : passed
+                              ? `${slot} (Time Passed)`
+                              : slot}
+                          </option>
+                        );
+                      })}
+                      <option value={CUSTOM_SLOT_OPTION}>+ Custom Time Slot...</option>
+                    </select>
+
+                    {rescheduleSlotMode === "custom" && (
+                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                        <input
+                          type="time"
+                          min={minTime24}
+                          value={rescheduleCustomTime}
+                          onChange={(e) => {
+                            const nextTime = e.target.value;
+                            setRescheduleCustomTime(nextTime);
+                            setRescheduleError("");
+                            setRescheduleNextOffer("");
+                            setRescheduleSlot(buildCustomSlotLabel(nextTime, 30));
+                          }}
+                          style={{
+                            flex: 1,
+                            padding: "0.45rem 0.6rem",
+                            borderRadius: 8,
+                            border: pastSlot || conflict ? "1.5px solid #dc2626" : "1px solid #cbdbe8",
+                            fontSize: "0.84rem",
+                          }}
+                        />
+                        <span style={{ fontSize: "0.76rem", fontWeight: 700, color: pastSlot || conflict ? "#b91c1c" : "#0b848c" }}>
+                          {rescheduleSlot}
+                        </span>
+                      </div>
+                    )}
+
+                    {(pastSlot || conflict || rescheduleNextOffer) && (
+                      <div style={{ background: pastSlot ? "#fef2f2" : "#fff7ed", border: pastSlot ? "1px solid #fecaca" : "1px solid #fed7aa", color: pastSlot ? "#b91c1c" : "#9a3412", borderRadius: 8, padding: "0.45rem 0.65rem", fontSize: "0.76rem", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                        <span>
+                          {pastSlot
+                            ? `${rescheduleSlot} has already passed. ${nextOpen ? `Next upcoming: ${nextOpen}` : "Pick tomorrow's date."}`
+                            : conflict
+                            ? `${rescheduleSlot} conflicts with ${conflict}. Next available: ${nextOpen || "Pick another date"}`
+                            : `Next available slot: ${rescheduleNextOffer}`}
+                        </span>
+                        <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
+                          {(nextOpen || rescheduleNextOffer) && (
+                            <button
+                              type="button"
+                              onClick={() => applyRescheduleSlotChoice(nextOpen || rescheduleNextOffer)}
+                              style={{ border: "none", background: "#0a8d86", color: "#fff", borderRadius: 6, padding: "0.22rem 0.55rem", fontSize: "0.73rem", fontWeight: 700, cursor: "pointer" }}
+                            >
+                              Use {nextOpen || rescheduleNextOffer}
+                            </button>
+                          )}
+                          {pastSlot && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRescheduleDateIso(getTomorrowIso(now));
+                                setRescheduleSlotMode("preset");
+                                setRescheduleSlot(BOOKING_TIME_SLOTS[0]);
+                                setRescheduleError("");
+                              }}
+                              style={{ border: "1px solid #0a8d86", background: "#fff", color: "#07635e", borderRadius: 6, padding: "0.2rem 0.5rem", fontSize: "0.73rem", fontWeight: 700, cursor: "pointer" }}
+                            >
+                              Tomorrow
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             <div style={{ marginBottom: "1rem" }}>
@@ -991,7 +1210,24 @@ export function TelemedicinePage() {
               <button type="button" className="vb-btn-outline-rect" onClick={() => setRescheduleTarget(null)}>
                 Cancel
               </button>
-              <button type="submit" disabled={rescheduleBusy || !rescheduleSlot} className="vb-btn-primary-rect" style={{ opacity: rescheduleSlot ? 1 : 0.55 }}>
+              <button
+                type="submit"
+                disabled={
+                  rescheduleBusy ||
+                  !rescheduleSlot ||
+                  isSlotInPast(rescheduleSlot, rescheduleDateIso) ||
+                  Boolean(findConflictingBooking(rescheduleSlot, rescheduleBookedSlots))
+                }
+                className="vb-btn-primary-rect"
+                style={{
+                  opacity:
+                    rescheduleSlot &&
+                    !isSlotInPast(rescheduleSlot, rescheduleDateIso) &&
+                    !findConflictingBooking(rescheduleSlot, rescheduleBookedSlots)
+                      ? 1
+                      : 0.55,
+                }}
+              >
                 <Calendar size={14} /> {rescheduleBusy ? "Rescheduling..." : "Confirm Reschedule"}
               </button>
             </div>

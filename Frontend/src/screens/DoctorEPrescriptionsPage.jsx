@@ -23,6 +23,7 @@ import {
 import { PortalLayout } from "../components/PortalLayout";
 import { PrescriptionPdfModal } from "../components/PrescriptionPdfModal";
 import { PaginationControls } from "../components/PaginationControls";
+import { PrescriptionListSkeleton } from "../components/Skeleton";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { getActiveDoctorName } from "../utils/doctorUtils";
@@ -93,6 +94,7 @@ export function DoctorEPrescriptionsPage() {
   const [followUpPlan, setFollowUpPlan] = useState("Review after 3 days");
 
   const [prescriptions, setPrescriptions] = useState([]);
+  const [loadingRx, setLoadingRx] = useState(true);
   const [rxPage, setRxPage] = useState(1);
   const [medPage, setMedPage] = useState(1);
   const [editingDraftId, setEditingDraftId] = useState("");
@@ -109,8 +111,15 @@ export function DoctorEPrescriptionsPage() {
 
   // Loads issued and draft e-prescriptions filtered by search query.
   async function loadPrescriptions(q = "") {
-    const res = await api.getPrescriptions(q, currentDoctorName);
-    setPrescriptions(res.data || []);
+    setLoadingRx(true);
+    try {
+      const res = await api.getPrescriptions(q, currentDoctorName);
+      setPrescriptions(res.data || []);
+    } catch {
+      // ignore transient errors
+    } finally {
+      setLoadingRx(false);
+    }
   }
 
   useEffect(() => {
@@ -1136,7 +1145,10 @@ export function DoctorEPrescriptionsPage() {
 
           <div style={{ padding: "0.85rem 1.1rem", flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
             <div style={{ flex: 1, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column", gap: "0.52rem" }}>
-            {pagedPrescriptions.map((rx) => {
+            {loadingRx && prescriptions.length === 0 ? (
+              <PrescriptionListSkeleton count={4} />
+            ) : (
+            pagedPrescriptions.map((rx) => {
               const isDraft = rx.status === "Draft";
               const isEditingThis = editingDraftId === rx._id;
               return (
@@ -1247,7 +1259,8 @@ export function DoctorEPrescriptionsPage() {
                 </div>
               </div>
               );
-            })}
+            })
+            )}
             </div>
             <PaginationControls
               page={safeRxPage}

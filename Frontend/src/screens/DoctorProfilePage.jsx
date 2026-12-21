@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { PortalLayout } from "../components/PortalLayout";
+import { ProfileFormSkeleton } from "../components/Skeleton";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { readAndResizeAvatar } from "../utils/resizeAvatar";
@@ -66,6 +67,7 @@ export function DoctorProfilePage({ defaultTab = "personal" }) {
   const fileInputRef = useRef(null);
 
   const [profile, setProfile] = useState(DEFAULT_DOCTOR_PROFILE);
+  const [loadingProfile, setLoadingProfile] = useState(true);
   const [activeTab, setActiveTab] = useState(defaultTab);
   const [avatarUrl, setAvatarUrl] = useState(
     user?.profilePhoto?.url || "/images/doctor-meera.jpg"
@@ -151,7 +153,8 @@ export function DoctorProfilePage({ defaultTab = "personal" }) {
           bio: merged.bio || DEFAULT_DOCTOR_PROFILE.bio,
         });
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setLoadingProfile(false));
   }, [user?.email]);
 
   useEffect(() => {
@@ -410,6 +413,9 @@ export function DoctorProfilePage({ defaultTab = "personal" }) {
       )}
 
       {/* Main Two-Column Grid */}
+      {loadingProfile ? (
+        <ProfileFormSkeleton />
+      ) : (
       <div className="vb-profile-layout" style={{ minHeight: 0, maxHeight: "100%", alignItems: "start" }}>
         {/* Left Profile Card */}
         <div className="vb-card" style={{ padding: "1.45rem 1.15rem 1.25rem", textAlign: "center", borderRadius: 18, display: "flex", flexDirection: "column", gap: "1.1rem" }}>
@@ -1076,6 +1082,7 @@ export function DoctorProfilePage({ defaultTab = "personal" }) {
           )}
         </div>
       </div>
+      )}
 
       {/* Change Password Modal */}
       {passwordModal && (

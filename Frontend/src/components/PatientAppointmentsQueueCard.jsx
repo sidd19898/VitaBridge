@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { api } from "../services/api";
 import { DoctorAvatar } from "./DoctorAvatar";
-import { AppointmentListSkeleton } from "./Skeleton";
+import { AppointmentQueueSkeleton } from "./Skeleton";
 
 // Selects the matching Lucide icon for Physical, Video, or Chat mode.
 function getModeIcon(mode = "") {
@@ -96,8 +96,8 @@ export function PatientAppointmentsQueueCard({
 
   if (loading && appointments.length === 0) {
     return (
-      <div className="vb-card" style={{ padding: "1.1rem 1.25rem", marginBottom: "1.15rem" }}>
-        <AppointmentListSkeleton count={2} />
+      <div className="vb-card" style={{ padding: "1.15rem 1.25rem", marginBottom: "1.15rem" }}>
+        <AppointmentQueueSkeleton count={2} />
       </div>
     );
   }

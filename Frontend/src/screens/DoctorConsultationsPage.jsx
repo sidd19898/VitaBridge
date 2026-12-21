@@ -24,6 +24,7 @@ import { AppointmentRequestsCard } from "../components/AppointmentRequestsCard";
 import { EhrEntryModal } from "../components/EhrEntryModal";
 import { DoubleConfirmModal } from "../components/DoubleConfirmModal";
 import { UnifiedEhrTimeline } from "../components/UnifiedEhrTimeline";
+import { ConsultationsDashboardSkeleton } from "../components/Skeleton";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { getActiveDoctorName, isOwnEhrEntry } from "../utils/doctorUtils";
@@ -92,9 +93,11 @@ export function DoctorConsultationsPage() {
   const [decisionTarget, setDecisionTarget] = useState(null);
   const [clinicDetailRow, setClinicDetailRow] = useState(null);
   const [ehrBusy, setEhrBusy] = useState(false);
+  const [loadingDashboard, setLoadingDashboard] = useState(true);
 
   // Loads doctor consultations and authorized patient EHR records in parallel.
   async function loadDashboardData(focusPatientCode = "") {
+    setLoadingDashboard(true);
     try {
       const [recRes, apptRes] = await Promise.all([
         api.getRecords("", currentDoctorName),
@@ -113,6 +116,8 @@ export function DoctorConsultationsPage() {
     } catch {
       setPatients([]);
       setAppointments([]);
+    } finally {
+      setLoadingDashboard(false);
     }
   }
 
@@ -460,6 +465,10 @@ export function DoctorConsultationsPage() {
         </div>
       </div>
 
+      {loadingDashboard && consultationRows.length === 0 ? (
+        <ConsultationsDashboardSkeleton rowCount={4} />
+      ) : (
+      <>
       {/* 4 Top KPI Summary Cards */}
       <div className="vb-kpi-4col">
         <div className="vb-card" style={{ padding: "0.72rem 1rem" }}>
@@ -980,6 +989,8 @@ export function DoctorConsultationsPage() {
           </div>
         </div>
       </div>
+      </>
+      )}
 
       {/* Interactive Patient EHR Summary Modal (Opened on View Summary / EHR click) */}
       {ehrModalRecord && (

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Building2, Calendar, CheckCircle2, Clock, Hash, UserCheck, XCircle } from "lucide-react";
 import { api } from "../services/api";
 import { DoubleConfirmModal } from "./DoubleConfirmModal";
-import { AppointmentListSkeleton } from "./Skeleton";
+import { AppointmentRequestsSkeleton } from "./Skeleton";
 
 // React UI component (AppointmentRequestsCard) rendering part of AppointmentRequestsCard.
 export function AppointmentRequestsCard({ doctorName, onAccepted, compactWhenEmpty = false }) {
@@ -41,7 +41,7 @@ export function AppointmentRequestsCard({ doctorName, onAccepted, compactWhenEmp
     if (compactWhenEmpty) return null;
     return (
       <div className="vb-card" style={{ padding: "1.1rem 1.25rem", marginBottom: "1.15rem" }}>
-        <AppointmentListSkeleton count={2} />
+        <AppointmentRequestsSkeleton count={2} />
       </div>
     );
   }

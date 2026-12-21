@@ -32,6 +32,7 @@ import {
   TeleconsultReadyView,
 } from "../components/TeleconsultPreJoinViews";
 import { TeleconsultRightPanel } from "../components/TeleconsultRightPanel";
+import { TeleconsultStageSkeleton } from "../components/Skeleton";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { getActiveDoctorName } from "../utils/doctorUtils";
@@ -67,6 +68,7 @@ export function DoctorTelemedicinePage() {
   const doctorVisual = getDoctorVisual(currentDoctorName);
 
   const [patients, setPatients] = useState([]);
+  const [loadingPatients, setLoadingPatients] = useState(true);
   const [doctorProfile, setDoctorProfile] = useState(null);
   const [doctorCatalog, setDoctorCatalog] = useState([]);
   const [selectedPatient, setSelectedPatient] = useState(location.state?.patient || null);
@@ -95,6 +97,7 @@ export function DoctorTelemedicinePage() {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
+    setLoadingPatients(true);
     api
       .getRecords("", currentDoctorName)
       .then((res) => {
@@ -111,7 +114,8 @@ export function DoctorTelemedicinePage() {
           setSelectedPatient(null);
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setLoadingPatients(false));
 
     api
       .getDoctorProfile(user?.email || "meera@vitabridge.in")
@@ -471,7 +475,9 @@ export function DoctorTelemedicinePage() {
 
   return (
     <PortalLayout mode="doctor" consultationLocked={isConsultationLocked}>
-      {!selectedPatient ? (
+      {loadingPatients && !selectedPatient ? (
+        <TeleconsultStageSkeleton />
+      ) : !selectedPatient ? (
         <div
           className="vb-card"
           style={{

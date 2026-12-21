@@ -9,8 +9,13 @@ import TeleconsultMessage from "../models/TeleconsultMessage.js";
 import { findBlockedScheduleXDrug } from "../utils/scheduleX.js";
 import {
   computeEstimatedReachTime,
+  findConflictingSlot,
+  findNextAvailableSlot,
+  getLocalClock,
   getNextAppointmentNumber,
+  isSlotInPastForDate,
   recalculateSlotQueue,
+  slotsOverlap,
 } from "../utils/appointmentQueue.js";
 import {
   enrichDoctorLocation,
@@ -665,6 +670,7 @@ export async function getAppointmentQueueSummary(req, res, next) {
       dateLabel = "",
       timeSlot = "",
       excludeId = "",
+      tzOffsetMinutes = null,
     } = req.query;
     if (!doctorName.trim()) {
       res.status(400);
@@ -695,8 +701,15 @@ export async function getAppointmentQueueSummary(req, res, next) {
     ];
     const targetSlot = timeSlot.trim();
     const activeInSlot = targetSlot
-      ? activeOnDate.filter((a) => String(a.timeSlot || "").trim() === targetSlot)
+      ? activeOnDate.filter((a) => slotsOverlap(a.timeSlot, targetSlot))
       : activeOnDate;
+    const conflictingSlot = targetSlot ? findConflictingSlot(targetSlot, bookedSlots) : null;
+    const nextAvailableSlot = findNextAvailableSlot(
+      targetSlot || "11:00 AM – 11:30 AM",
+      bookedSlots,
+      resolvedIso,
+      tzOffsetMinutes
+    );
 
     const nextQueuePosition = activeInSlot.length + 1;
     const nextAppointmentNumber = await getNextAppointmentNumber(
@@ -712,7 +725,9 @@ export async function getAppointmentQueueSummary(req, res, next) {
       success: true,
       data: {
         bookedSlots,
-        isSlotBooked: targetSlot ? bookedSlots.includes(targetSlot) : false,
+        isSlotBooked: Boolean(conflictingSlot),
+        conflictingSlot: conflictingSlot || "",
+        nextAvailableSlot,
         activeInSlotCount: activeInSlot.length,
         nextQueuePosition,
         nextAppointmentNumber,
@@ -801,6 +816,7 @@ export async function createAppointment(req, res, next) {
       paymentAmount = null,
       paymentMethod = "UPI",
       paymentId = "",
+      tzOffsetMinutes = null,
     } = req.body;
 
     if (!doctorName) {
@@ -808,11 +824,23 @@ export async function createAppointment(req, res, next) {
       throw new Error("Doctor name is required");
     }
 
-    const todayIso = getLocalTodayIso();
+    const { todayIso } = getLocalClock(tzOffsetMinutes);
     const resolvedIso = resolveDateIso(bodyDateIso, dateLabel) || todayIso;
     if (resolvedIso < todayIso) {
       res.status(400);
       throw new Error("Past dates cannot be booked. Please select today or an upcoming date.");
+    }
+
+    if (isSlotInPastForDate(timeSlot, resolvedIso, tzOffsetMinutes)) {
+      const nextAvailableSlot = findNextAvailableSlot(timeSlot, [], resolvedIso, tzOffsetMinutes);
+      return res.status(400).json({
+        success: false,
+        message: nextAvailableSlot
+          ? `Time slot "${timeSlot}" has already passed. Next available upcoming slot: ${nextAvailableSlot}.`
+          : `Time slot "${timeSlot}" has already passed for today. Please choose another upcoming date.`,
+        pastSlot: true,
+        nextAvailableSlot,
+      });
     }
 
     const finalDateLabel =
@@ -830,17 +858,30 @@ export async function createAppointment(req, res, next) {
     const resolvedClinicAddress =
       bodyClinicAddress || doc?.fullAddress || [doc?.clinic, doc?.city].filter(Boolean).join(", ") || resolvedClinicName;
 
-    const existingSlotBooking = await Appointment.exists({
+    const activeOnDate = await Appointment.find({
       doctorName: docRegex,
       ...buildDoctorDateFilter(resolvedIso, finalDateLabel),
-      timeSlot,
       status: { $in: ["Pending", "Confirmed"] },
-    });
-    if (existingSlotBooking) {
-      res.status(409);
-      throw new Error(
-        `Time slot "${timeSlot}" for ${doctorName} on ${finalDateLabel} is already booked. Please choose another available time slot.`
+    })
+      .select("timeSlot")
+      .lean();
+    const bookedSlots = activeOnDate.map((a) => String(a.timeSlot || "").trim()).filter(Boolean);
+    const conflictingSlot = findConflictingSlot(timeSlot, bookedSlots);
+    if (conflictingSlot) {
+      const nextAvailableSlot = findNextAvailableSlot(
+        timeSlot,
+        bookedSlots,
+        resolvedIso,
+        tzOffsetMinutes
       );
+      return res.status(409).json({
+        success: false,
+        message: nextAvailableSlot
+          ? `Time slot "${timeSlot}" overlaps an already booked slot (${conflictingSlot}) for ${doctorName} on ${finalDateLabel}. Next available slot: ${nextAvailableSlot}.`
+          : `Time slot "${timeSlot}" is already booked for ${doctorName} on ${finalDateLabel}. Please choose another available time slot or date.`,
+        conflictingSlot,
+        nextAvailableSlot,
+      });
     }
 
     const activeInSlotCount = 0;
@@ -1071,7 +1112,14 @@ export async function rescheduleAppointment(req, res, next) {
       throw new Error("Appointment not found");
     }
 
-    const { patientCode, dateIso = "", dateLabel = "", timeSlot = "", reason = "" } = req.body || {};
+    const {
+      patientCode,
+      dateIso = "",
+      dateLabel = "",
+      timeSlot = "",
+      reason = "",
+      tzOffsetMinutes = null,
+    } = req.body || {};
     if (patientCode && existing.patientCode && patientCode !== existing.patientCode) {
       res.status(403);
       throw new Error("Access denied: You can only reschedule your own appointments.");
@@ -1085,7 +1133,7 @@ export async function rescheduleAppointment(req, res, next) {
       throw new Error("Please provide a reason for rescheduling.");
     }
 
-    const todayIso = getLocalTodayIso();
+    const { todayIso } = getLocalClock(tzOffsetMinutes);
     const resolvedIso = resolveDateIso(dateIso, dateLabel) || todayIso;
     if (resolvedIso < todayIso) {
       res.status(400);
@@ -1100,24 +1148,48 @@ export async function rescheduleAppointment(req, res, next) {
         year: "numeric",
       });
     const nextSlot = timeSlot.trim() || existing.timeSlot;
+    if (isSlotInPastForDate(nextSlot, resolvedIso, tzOffsetMinutes)) {
+      const nextAvailableSlot = findNextAvailableSlot(nextSlot, [], resolvedIso, tzOffsetMinutes);
+      return res.status(400).json({
+        success: false,
+        message: nextAvailableSlot
+          ? `Time slot "${nextSlot}" has already passed. Next available upcoming slot: ${nextAvailableSlot}.`
+          : `Time slot "${nextSlot}" has already passed for today. Please choose another date.`,
+        pastSlot: true,
+        nextAvailableSlot,
+      });
+    }
 
     const oldDateLabel = existing.dateLabel;
     const oldTimeSlot = existing.timeSlot;
     const prevScheduleStr = `${oldDateLabel} · ${oldTimeSlot}`;
 
     const docRegex = new RegExp(`^${escapeRegex(existing.doctorName)}$`, "i");
-    const conflictInSlot = await Appointment.exists({
+    const activeOthers = await Appointment.find({
       _id: { $ne: existing._id },
       doctorName: docRegex,
       ...buildDoctorDateFilter(resolvedIso, finalDateLabel),
-      timeSlot: nextSlot,
       status: { $in: ["Pending", "Confirmed"] },
-    });
-    if (conflictInSlot) {
-      res.status(409);
-      throw new Error(
-        `Time slot "${nextSlot}" for ${existing.doctorName} on ${finalDateLabel} is already booked. Please choose another available time slot.`
+    })
+      .select("timeSlot")
+      .lean();
+    const bookedSlots = activeOthers.map((a) => String(a.timeSlot || "").trim()).filter(Boolean);
+    const conflictingSlot = findConflictingSlot(nextSlot, bookedSlots);
+    if (conflictingSlot) {
+      const nextAvailableSlot = findNextAvailableSlot(
+        nextSlot,
+        bookedSlots,
+        resolvedIso,
+        tzOffsetMinutes
       );
+      return res.status(409).json({
+        success: false,
+        message: nextAvailableSlot
+          ? `Time slot "${nextSlot}" overlaps an existing booking (${conflictingSlot}) on ${finalDateLabel}. Next available slot: ${nextAvailableSlot}.`
+          : `Time slot "${nextSlot}" for ${existing.doctorName} on ${finalDateLabel} is already booked. Please choose another available time slot.`,
+        conflictingSlot,
+        nextAvailableSlot,
+      });
     }
 
     const activeInNewSlot = 0;

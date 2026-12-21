@@ -50,7 +50,15 @@ export function UnifiedEhrTimeline({
     setPage(1);
   }, [record?.patientCode, record?.medicalHistory?.length, pageSize]);
 
-  if (loading && !record) return <EhrTimelineSkeleton count={pageSize > 0 ? pageSize : 3} />;
+  if (loading && !record) {
+    return (
+      <EhrTimelineSkeleton
+        count={pageSize > 0 ? pageSize : 3}
+        showAllergyWarning={showAllergyWarning}
+        showPagination={pageSize > 0}
+      />
+    );
+  }
   if (!record) return null;
 
   const histories = record.medicalHistory || [];

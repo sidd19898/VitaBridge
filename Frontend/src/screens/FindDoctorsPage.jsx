@@ -28,14 +28,20 @@ import {
   formatAppointmentDateLabel,
   toLocalIsoDate,
 } from "../components/BookingCalendar";
+import {
+  BOOKING_TIME_SLOTS,
+  CUSTOM_SLOT_OPTION,
+  buildCustomSlotLabel,
+  findConflictingBooking,
+  findNextAvailableSlot,
+  formatMinutes24h,
+  getCurrentLocalMinutes,
+  getTomorrowIso,
+  isSlotInPast,
+  parseSlotRange,
+} from "../utils/bookingSlots";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
-
-const BOOKING_TIME_SLOTS = [
-  "11:00 AM – 11:30 AM",
-  "4:00 PM – 4:30 PM",
-  "6:30 PM – 7:00 PM",
-];
 
 // Extracts Physical, Video, and Chat consultation fees with safe defaults.
 function getDoctorModeFees(doc = {}) {
@@ -91,7 +97,10 @@ export function FindDoctorsPage() {
   const [bookingDoc, setBookingDoc] = useState(null);
   const [bookingStep, setBookingStep] = useState("details"); // "details" | "payment"
   const [bookingDateIso, setBookingDateIso] = useState(() => toLocalIsoDate(new Date()));
-  const [bookingSlot, setBookingSlot] = useState("11:00 AM – 11:30 AM");
+  const [bookingSlot, setBookingSlot] = useState(BOOKING_TIME_SLOTS[0]);
+  const [slotMode, setSlotMode] = useState("preset"); // "preset" | "custom"
+  const [customStartTime, setCustomStartTime] = useState("10:00");
+  const [nextSlotOffer, setNextSlotOffer] = useState("");
   const [bookingMode, setBookingMode] = useState("Video Consultation");
   const [paymentMethod, setPaymentMethod] = useState("UPI");
   const [paymentInput, setPaymentInput] = useState("siddhant@okaxis");
@@ -103,8 +112,19 @@ export function FindDoctorsPage() {
   const [bookingSuccess, setBookingSuccess] = useState("");
   const [apptRefreshKey, setApptRefreshKey] = useState(0);
   const [patientAppointments, setPatientAppointments] = useState([]);
+  const [nowTick, setNowTick] = useState(() => new Date());
 
   const bookingDate = formatAppointmentDateLabel(bookingDateIso);
+  const isTodaySelected = bookingDateIso === toLocalIsoDate(nowTick);
+  const tomorrowIso = getTomorrowIso(nowTick);
+  const tomorrowLabel = formatAppointmentDateLabel(tomorrowIso);
+
+  useEffect(() => {
+    if (!bookingDoc) return undefined;
+    setNowTick(new Date());
+    const id = setInterval(() => setNowTick(new Date()), 30000);
+    return () => clearInterval(id);
+  }, [bookingDoc]);
 
   // Fetches filtered doctors from the Express backend based on search, specialty, and fee.
   async function fetchDoctors(overrides = {}) {
@@ -170,11 +190,32 @@ export function FindDoctorsPage() {
       .catch(() => {});
   }, [apptRefreshKey]);
 
+  function applySlotChoice(slotLabel, { advanceToPayment = false } = {}) {
+    if (!slotLabel) return;
+    setBookingError("");
+    setNextSlotOffer("");
+    if (BOOKING_TIME_SLOTS.includes(slotLabel)) {
+      setSlotMode("preset");
+      setBookingSlot(slotLabel);
+    } else {
+      const range = parseSlotRange(slotLabel);
+      setSlotMode("custom");
+      if (range) {
+        setCustomStartTime(formatMinutes24h(range.startMinutes));
+      }
+      setBookingSlot(slotLabel);
+    }
+    if (advanceToPayment) {
+      setBookingStep("payment");
+    }
+  }
+
   useEffect(() => {
     if (!bookingDoc) {
       setQueueSummary(null);
       return;
     }
+    const now = new Date();
     api
       .getAppointmentQueueSummary({
         doctorName: bookingDoc.name,
@@ -186,21 +227,50 @@ export function FindDoctorsPage() {
         const data = res.data || null;
         setQueueSummary(data);
         const booked = data?.bookedSlots || [];
-        if (!bookingSlot || booked.includes(bookingSlot)) {
-          const firstAvailable = BOOKING_TIME_SLOTS.find((s) => !booked.includes(s));
-          setBookingSlot(firstAvailable || "");
+        if (
+          slotMode === "preset" &&
+          (!bookingSlot ||
+            findConflictingBooking(bookingSlot, booked) ||
+            isSlotInPast(bookingSlot, bookingDateIso, now))
+        ) {
+          const firstPreset = BOOKING_TIME_SLOTS.find(
+            (s) => !findConflictingBooking(s, booked) && !isSlotInPast(s, bookingDateIso, now)
+          );
+          if (firstPreset) {
+            setBookingSlot(firstPreset);
+          } else {
+            const nextCustom = findNextAvailableSlot(
+              BOOKING_TIME_SLOTS[0],
+              booked,
+              bookingDateIso,
+              now
+            );
+            if (nextCustom) {
+              const range = parseSlotRange(nextCustom);
+              setSlotMode("custom");
+              if (range) setCustomStartTime(formatMinutes24h(range.startMinutes));
+              setBookingSlot(nextCustom);
+            } else {
+              setBookingSlot("");
+            }
+          }
         }
       })
       .catch(() => setQueueSummary(null));
-  }, [bookingDoc, bookingDateIso, bookingDate, bookingSlot]);
+  }, [bookingDoc, bookingDateIso, bookingDate, bookingSlot, slotMode]);
 
   // Opens the appointment booking modal with calendar, fee options, and map tracker.
   function openBookingModal(doc) {
+    const now = new Date();
+    setNowTick(now);
     setBookingDoc(doc);
     setBookingStep("details");
-    setBookingDateIso(toLocalIsoDate(new Date()));
+    setBookingDateIso(toLocalIsoDate(now));
+    setSlotMode("preset");
+    setCustomStartTime(formatMinutes24h(Math.ceil((getCurrentLocalMinutes(now) + 1) / 30) * 30));
     setBookingSlot(BOOKING_TIME_SLOTS[0]);
     setBookingError("");
+    setNextSlotOffer("");
     setShowModalMap(true);
   }
 
@@ -209,17 +279,49 @@ export function FindDoctorsPage() {
     e.preventDefault();
     if (!bookingDoc) return;
     if (bookingStep === "details") {
-      const todayIso = toLocalIsoDate(new Date());
+      const now = new Date();
+      setNowTick(now);
+      const todayIso = toLocalIsoDate(now);
       if (bookingDateIso < todayIso) {
         setBookingError("Past dates cannot be selected. Please pick today or a future date.");
         return;
       }
       const booked = queueSummary?.bookedSlots || [];
-      if (!bookingSlot || booked.includes(bookingSlot)) {
-        setBookingError("No available time slot selected. Please pick an open slot or choose another date.");
+      if (!bookingSlot || isSlotInPast(bookingSlot, bookingDateIso, now)) {
+        const nextOpen = findNextAvailableSlot(
+          bookingSlot || BOOKING_TIME_SLOTS[0],
+          booked,
+          bookingDateIso,
+          now
+        );
+        setNextSlotOffer(nextOpen);
+        setBookingError(
+          nextOpen
+            ? `${bookingSlot || "Selected time"} has already passed. Next available upcoming slot: ${nextOpen}.`
+            : "This time has already passed and no upcoming slots remain today. Please pick another date."
+        );
+        return;
+      }
+      const conflict = findConflictingBooking(bookingSlot, booked);
+      if (conflict) {
+        const nextOpen = findNextAvailableSlot(
+          bookingSlot || BOOKING_TIME_SLOTS[0],
+          booked,
+          bookingDateIso,
+          now
+        );
+        if (nextOpen) {
+          setNextSlotOffer(nextOpen);
+          setBookingError(
+            `${bookingSlot} overlaps an existing booking (${conflict}). Next available slot: ${nextOpen}.`
+          );
+        } else {
+          setBookingError("No available time slot left for this date. Please pick another date.");
+        }
         return;
       }
       setBookingError("");
+      setNextSlotOffer("");
       setBookingStep("payment");
       return;
     }
@@ -261,8 +363,12 @@ export function FindDoctorsPage() {
       setApptRefreshKey((k) => k + 1);
       setBookingDoc(null);
       setBookingStep("details");
+      setNextSlotOffer("");
       setTimeout(() => setBookingSuccess(""), 7500);
     } catch (err) {
+      if (err.data?.nextAvailableSlot) {
+        setNextSlotOffer(err.data.nextAvailableSlot);
+      }
       setBookingError(err.message || "Could not complete booking.");
     } finally {
       setPaymentBusy(false);
@@ -826,14 +932,37 @@ export function FindDoctorsPage() {
                   background: "#fef2f2",
                   border: "1px solid #fecaca",
                   color: "#b91c1c",
-                  padding: "0.6rem 0.85rem",
+                  padding: "0.65rem 0.85rem",
                   borderRadius: 10,
                   fontSize: "0.83rem",
                   fontWeight: 600,
                   marginBottom: "0.85rem",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "0.45rem",
                 }}
               >
-                {bookingError}
+                <div>{bookingError}</div>
+                {nextSlotOffer && (
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      onClick={() => applySlotChoice(nextSlotOffer)}
+                      style={{
+                        border: "1px solid #0a8d86",
+                        background: "#e5f6f4",
+                        color: "#07635e",
+                        borderRadius: 8,
+                        padding: "0.32rem 0.7rem",
+                        fontSize: "0.78rem",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      Switch to Next Available ({nextSlotOffer})
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -844,7 +973,16 @@ export function FindDoctorsPage() {
                     <label style={{ display: "block", fontSize: "0.84rem", fontWeight: 700, marginBottom: 6, color: "#0C2454" }}>
                       Select Appointment Date (Past dates disabled)
                     </label>
-                    <BookingCalendar selectedIso={bookingDateIso} onSelect={setBookingDateIso} />
+                    <BookingCalendar
+                      selectedIso={bookingDateIso}
+                      onSelect={(iso) => {
+                        setBookingDateIso(iso);
+                        setSlotMode("preset");
+                        setBookingSlot(BOOKING_TIME_SLOTS[0]);
+                        setBookingError("");
+                        setNextSlotOffer("");
+                      }}
+                    />
                   </div>
 
                   <div style={{ display: "flex", flexDirection: "column", gap: "0.8rem" }}>
@@ -873,34 +1011,276 @@ export function FindDoctorsPage() {
                       </label>
                       {(() => {
                         const bookedSlots = queueSummary?.bookedSlots || [];
-                        const availableSlots = BOOKING_TIME_SLOTS.filter((s) => !bookedSlots.includes(s));
+                        const conflictingSlot = findConflictingBooking(bookingSlot, bookedSlots);
+                        const pastSlot = Boolean(
+                          bookingSlot && isSlotInPast(bookingSlot, bookingDateIso, nowTick)
+                        );
+                        const nextOpenAfterSelected = findNextAvailableSlot(
+                          bookingSlot || BOOKING_TIME_SLOTS[0],
+                          bookedSlots,
+                          bookingDateIso,
+                          nowTick
+                        );
+                        const firstBookedPreset = BOOKING_TIME_SLOTS.find(
+                          (s) =>
+                            Boolean(findConflictingBooking(s, bookedSlots)) &&
+                            !isSlotInPast(s, bookingDateIso, nowTick)
+                        );
+                        const nextAfterBookedPreset = firstBookedPreset
+                          ? findNextAvailableSlot(firstBookedPreset, bookedSlots, bookingDateIso, nowTick)
+                          : "";
+                        const minTime24 = isTodaySelected
+                          ? formatMinutes24h(Math.min(23 * 60 + 59, getCurrentLocalMinutes(nowTick) + 1))
+                          : undefined;
+
                         return (
-                          <select
-                            value={bookingSlot}
-                            onChange={(e) => {
-                              setBookingError("");
-                              setBookingSlot(e.target.value);
-                            }}
-                            style={{
-                              width: "100%",
-                              padding: "0.62rem 0.75rem",
-                              borderRadius: 10,
-                              border: "1px solid #cbdbe8",
-                            }}
-                          >
-                            {availableSlots.length === 0 ? (
-                              <option value="">All slots booked for this date</option>
-                            ) : (
-                              BOOKING_TIME_SLOTS.map((slot) => {
-                                const isBooked = bookedSlots.includes(slot);
+                          <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+                            <select
+                              value={slotMode === "custom" ? CUSTOM_SLOT_OPTION : bookingSlot}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setBookingError("");
+                                setNextSlotOffer("");
+                                if (val === CUSTOM_SLOT_OPTION) {
+                                  setSlotMode("custom");
+                                  const candidate = buildCustomSlotLabel(customStartTime, 30);
+                                  if (
+                                    candidate &&
+                                    !findConflictingBooking(candidate, bookedSlots) &&
+                                    !isSlotInPast(candidate, bookingDateIso, nowTick)
+                                  ) {
+                                    setBookingSlot(candidate);
+                                  } else {
+                                    const openNext = findNextAvailableSlot(
+                                      candidate || BOOKING_TIME_SLOTS[0],
+                                      bookedSlots,
+                                      bookingDateIso,
+                                      nowTick
+                                    );
+                                    if (openNext) {
+                                      const range = parseSlotRange(openNext);
+                                      if (range) setCustomStartTime(formatMinutes24h(range.startMinutes));
+                                      setBookingSlot(openNext);
+                                    } else {
+                                      setBookingSlot(candidate);
+                                    }
+                                  }
+                                } else {
+                                  setSlotMode("preset");
+                                  setBookingSlot(val);
+                                }
+                              }}
+                              style={{
+                                width: "100%",
+                                padding: "0.62rem 0.75rem",
+                                borderRadius: 10,
+                                border: "1px solid #cbdbe8",
+                              }}
+                            >
+                              {BOOKING_TIME_SLOTS.map((slot) => {
+                                const isBooked = Boolean(findConflictingBooking(slot, bookedSlots));
+                                const isPassed = isSlotInPast(slot, bookingDateIso, nowTick);
                                 return (
-                                  <option key={slot} value={slot} disabled={isBooked}>
-                                    {isBooked ? `${slot} (Already Booked)` : slot}
+                                  <option key={slot} value={slot} disabled={isBooked || isPassed}>
+                                    {isBooked
+                                      ? `${slot} (Already Booked)`
+                                      : isPassed
+                                      ? `${slot} (Time Passed)`
+                                      : slot}
                                   </option>
                                 );
-                              })
+                              })}
+                              <option value={CUSTOM_SLOT_OPTION}>+ Custom Time Slot...</option>
+                            </select>
+
+                            {slotMode === "custom" && (
+                              <div
+                                style={{
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  gap: "0.4rem",
+                                  background: "#f8fcff",
+                                  border: "1px solid #d5e6f2",
+                                  borderRadius: 10,
+                                  padding: "0.55rem 0.65rem",
+                                }}
+                              >
+                                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}>
+                                  <label style={{ fontSize: "0.75rem", fontWeight: 700, color: "#0C2454" }}>
+                                    Start Time (30 min session)
+                                  </label>
+                                  <span style={{ fontSize: "0.74rem", fontWeight: 700, color: pastSlot || conflictingSlot ? "#b91c1c" : "#0b848c" }}>
+                                    {bookingSlot || "Pick time"}
+                                  </span>
+                                </div>
+                                <input
+                                  type="time"
+                                  min={minTime24}
+                                  value={customStartTime}
+                                  onChange={(e) => {
+                                    const nextTime = e.target.value;
+                                    setCustomStartTime(nextTime);
+                                    setBookingError("");
+                                    setNextSlotOffer("");
+                                    setBookingSlot(buildCustomSlotLabel(nextTime, 30));
+                                  }}
+                                  style={{
+                                    width: "100%",
+                                    boxSizing: "border-box",
+                                    padding: "0.45rem 0.6rem",
+                                    borderRadius: 8,
+                                    border: pastSlot || conflictingSlot ? "1.5px solid #dc2626" : "1px solid #cbdbe8",
+                                    fontSize: "0.84rem",
+                                    background: "#fff",
+                                  }}
+                                />
+                              </div>
                             )}
-                          </select>
+
+                            {pastSlot && (
+                              <div
+                                style={{
+                                  background: "#fef2f2",
+                                  border: "1px solid #fecaca",
+                                  color: "#b91c1c",
+                                  borderRadius: 10,
+                                  padding: "0.5rem 0.65rem",
+                                  fontSize: "0.76rem",
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  gap: "0.38rem",
+                                }}
+                              >
+                                <div style={{ fontWeight: 700 }}>
+                                  {bookingSlot} has already passed for {bookingDate}. Past times cannot be selected.
+                                </div>
+                                <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", alignItems: "center" }}>
+                                  {nextOpenAfterSelected ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => applySlotChoice(nextOpenAfterSelected)}
+                                      style={{
+                                        border: "none",
+                                        background: "#0a8d86",
+                                        color: "#fff",
+                                        borderRadius: 7,
+                                        padding: "0.28rem 0.62rem",
+                                        fontSize: "0.74rem",
+                                        fontWeight: 700,
+                                        cursor: "pointer",
+                                      }}
+                                    >
+                                      Use Upcoming ({nextOpenAfterSelected})
+                                    </button>
+                                  ) : null}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setBookingDateIso(tomorrowIso);
+                                      setSlotMode("preset");
+                                      setBookingSlot(BOOKING_TIME_SLOTS[0]);
+                                      setBookingError("");
+                                    }}
+                                    style={{
+                                      border: "1px solid #0a8d86",
+                                      background: "#ffffff",
+                                      color: "#07635e",
+                                      borderRadius: 7,
+                                      padding: "0.25rem 0.58rem",
+                                      fontSize: "0.74rem",
+                                      fontWeight: 700,
+                                      cursor: "pointer",
+                                    }}
+                                  >
+                                    Switch to Tomorrow ({tomorrowLabel})
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+
+                            {!pastSlot && conflictingSlot && (
+                              <div
+                                style={{
+                                  background: "#fff7ed",
+                                  border: "1px solid #fed7aa",
+                                  color: "#9a3412",
+                                  borderRadius: 10,
+                                  padding: "0.5rem 0.65rem",
+                                  fontSize: "0.76rem",
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  gap: "0.38rem",
+                                }}
+                              >
+                                <div style={{ fontWeight: 700 }}>
+                                  {bookingSlot} conflicts with an already booked slot ({conflictingSlot}).
+                                </div>
+                                {nextOpenAfterSelected ? (
+                                  <div style={{ display: "flex", flexWrap: "wrap", gap: "0.4rem", alignItems: "center" }}>
+                                    <span>Next available slot: <strong>{nextOpenAfterSelected}</strong></span>
+                                    <button
+                                      type="button"
+                                      onClick={() => applySlotChoice(nextOpenAfterSelected, { advanceToPayment: true })}
+                                      style={{
+                                        border: "none",
+                                        background: "#0a8d86",
+                                        color: "#fff",
+                                        borderRadius: 7,
+                                        padding: "0.28rem 0.62rem",
+                                        fontSize: "0.74rem",
+                                        fontWeight: 700,
+                                        cursor: "pointer",
+                                      }}
+                                    >
+                                      Book {nextOpenAfterSelected} →
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <span>No open slots left on {bookingDate}. Please choose another date.</span>
+                                )}
+                              </div>
+                            )}
+
+                            {!pastSlot && !conflictingSlot && slotMode === "preset" && firstBookedPreset && nextAfterBookedPreset && (
+                              <div
+                                style={{
+                                  background: "#f0fdfa",
+                                  border: "1px solid #ccfbf1",
+                                  color: "#115e59",
+                                  borderRadius: 9,
+                                  padding: "0.42rem 0.6rem",
+                                  fontSize: "0.74rem",
+                                  display: "flex",
+                                  flexWrap: "wrap",
+                                  alignItems: "center",
+                                  justifyContent: "space-between",
+                                  gap: "0.35rem",
+                                }}
+                              >
+                                <span>
+                                  {firstBookedPreset} is booked. Next open slot: <strong>{nextAfterBookedPreset}</strong>
+                                </span>
+                                {bookingSlot !== nextAfterBookedPreset && (
+                                  <button
+                                    type="button"
+                                    onClick={() => applySlotChoice(nextAfterBookedPreset)}
+                                    style={{
+                                      border: "1px solid #0d9488",
+                                      background: "#ffffff",
+                                      color: "#0f766e",
+                                      borderRadius: 6,
+                                      padding: "0.18rem 0.48rem",
+                                      fontSize: "0.72rem",
+                                      fontWeight: 700,
+                                      cursor: "pointer",
+                                    }}
+                                  >
+                                    Select {nextAfterBookedPreset}
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         );
                       })()}
                     </div>
@@ -951,12 +1331,22 @@ export function FindDoctorsPage() {
                 {/* Live Slot Availability & Clinic Reach Time Preview */}
                 {(() => {
                   const bookedSlots = queueSummary?.bookedSlots || [];
-                  const allBookedForDay = BOOKING_TIME_SLOTS.every((s) => bookedSlots.includes(s));
+                  const conflictingSlot = findConflictingBooking(bookingSlot, bookedSlots);
+                  const pastSlot = Boolean(
+                    bookingSlot && isSlotInPast(bookingSlot, bookingDateIso, nowTick)
+                  );
+                  const nextOpenForChoice = findNextAvailableSlot(
+                    bookingSlot || BOOKING_TIME_SLOTS[0],
+                    bookedSlots,
+                    bookingDateIso,
+                    nowTick
+                  );
+                  const unavailable = !bookingSlot || Boolean(conflictingSlot) || pastSlot;
                   return (
                 <div
                   style={{
-                    background: allBookedForDay ? "#fef2f2" : bookingMode === "Physical Consultation" ? "#eef8fc" : "#f8fcff",
-                    border: allBookedForDay ? "1px solid #fecaca" : "1px solid #d5e6f2",
+                    background: unavailable ? "#fef2f2" : bookingMode === "Physical Consultation" ? "#eef8fc" : "#f8fcff",
+                    border: unavailable ? "1px solid #fecaca" : "1px solid #d5e6f2",
                     borderRadius: 12,
                     padding: "0.75rem 0.9rem",
                     marginBottom: "0.95rem",
@@ -967,22 +1357,52 @@ export function FindDoctorsPage() {
                     gap: "0.35rem",
                   }}
                 >
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontWeight: 700, color: allBookedForDay ? "#b91c1c" : "#0C2454" }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontWeight: 700, color: unavailable ? "#b91c1c" : "#0C2454" }}>
                     <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-                      <Users size={14} color={allBookedForDay ? "#dc2626" : "#0b848c"} />
-                      {allBookedForDay
-                        ? "All time slots booked on this date"
+                      <Users size={14} color={unavailable ? "#dc2626" : "#0b848c"} />
+                      {pastSlot
+                        ? `Time Already Passed (${bookingSlot})`
+                        : conflictingSlot
+                        ? `Slot Already Booked (${conflictingSlot})`
+                        : !bookingSlot
+                        ? "No open time slot selected"
                         : `Slot Available (${bookingSlot})`}
                     </span>
-                    {!allBookedForDay && (
+                    {!unavailable && (
                       <span style={{ color: "#0b848c" }}>
                         Appt #{queueSummary?.nextAppointmentNumber || 1}
                       </span>
                     )}
                   </div>
-                  {allBookedForDay ? (
-                    <div style={{ color: "#b91c1c", fontSize: "0.76rem" }}>
-                      Every consultation slot for {bookingDoc.name} on {bookingDate} is already booked. Please choose another date.
+                  {unavailable ? (
+                    <div style={{ color: "#b91c1c", fontSize: "0.77rem", display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", flexWrap: "wrap" }}>
+                      <span>
+                        {pastSlot
+                          ? nextOpenForChoice
+                            ? `Cannot book a past time. Next upcoming slot: ${nextOpenForChoice}.`
+                            : `All slots for ${bookingDate} have passed. Please switch to tomorrow or a future date.`
+                          : nextOpenForChoice
+                          ? `Cannot book this slot. Next available slot: ${nextOpenForChoice}.`
+                          : `Every consultation slot for ${bookingDoc.name} on ${bookingDate} is already booked. Please choose another date.`}
+                      </span>
+                      {nextOpenForChoice && (
+                        <button
+                          type="button"
+                          onClick={() => applySlotChoice(nextOpenForChoice)}
+                          style={{
+                            border: "1px solid #0a8d86",
+                            background: "#ecfdf5",
+                            color: "#065f46",
+                            borderRadius: 7,
+                            padding: "0.22rem 0.55rem",
+                            fontSize: "0.74rem",
+                            fontWeight: 700,
+                            cursor: "pointer",
+                          }}
+                        >
+                          Use {nextOpenForChoice}
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
@@ -1034,14 +1454,24 @@ export function FindDoctorsPage() {
                   <button type="button" className="vb-btn-outline-rect" onClick={() => setBookingDoc(null)}>
                     Cancel
                   </button>
-                  <button
-                    type="submit"
-                    disabled={!bookingSlot}
-                    className="vb-btn-primary-rect"
-                    style={{ opacity: bookingSlot ? 1 : 0.55 }}
-                  >
-                    <CreditCard size={15} /> Proceed to Payment (₹{getSelectedModeFee(bookingDoc, bookingMode)})
-                  </button>
+                  {(() => {
+                    const bookedSlots = queueSummary?.bookedSlots || [];
+                    const hasConflict = Boolean(findConflictingBooking(bookingSlot, bookedSlots));
+                    const pastSlot = Boolean(
+                      bookingSlot && isSlotInPast(bookingSlot, bookingDateIso, nowTick)
+                    );
+                    const canProceed = Boolean(bookingSlot) && !hasConflict && !pastSlot;
+                    return (
+                      <button
+                        type="submit"
+                        disabled={!canProceed}
+                        className="vb-btn-primary-rect"
+                        style={{ opacity: canProceed ? 1 : 0.55 }}
+                      >
+                        <CreditCard size={15} /> Proceed to Payment (₹{getSelectedModeFee(bookingDoc, bookingMode)})
+                      </button>
+                    );
+                  })()}
                 </div>
               </>
             ) : (

@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { PortalLayout } from "../components/PortalLayout";
+import { ProfileFormSkeleton } from "../components/Skeleton";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { readAndResizeAvatar } from "../utils/resizeAvatar";
@@ -79,6 +80,7 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
   const fileInputRef = useRef(null);
 
   const [profile, setProfile] = useState(DEFAULT_PROFILE);
+  const [loadingProfile, setLoadingProfile] = useState(true);
   const [activeTab, setActiveTab] = useState(defaultTab);
   const [avatarUrl, setAvatarUrl] = useState(
     user?.profilePhoto?.url || "/images/patient-siddhant.jpg"
@@ -164,7 +166,8 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
             : []
         );
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setLoadingProfile(false));
   }, [patientCode]);
 
   // Displays a temporary green profile-saved confirmation banner.
@@ -423,6 +426,9 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
       )}
 
       {/* Main Two-Column Grid */}
+      {loadingProfile ? (
+        <ProfileFormSkeleton />
+      ) : (
       <div className="vb-profile-layout" style={{ minHeight: 0, maxHeight: "100%", alignItems: "start" }}>
         {/* Left Profile Summary Card */}
         <div
@@ -1091,6 +1097,7 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
           )}
         </div>
       </div>
+      )}
 
       {/* Change Password Modal */}
       {passwordModal && (

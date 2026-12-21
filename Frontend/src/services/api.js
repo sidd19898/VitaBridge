@@ -18,7 +18,10 @@ async function request(path, options = {}) {
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new Error(data.message || `Request failed (${response.status})`);
+    const err = new Error(data.message || `Request failed (${response.status})`);
+    err.status = response.status;
+    err.data = data;
+    throw err;
   }
 
   return data;
@@ -127,18 +130,26 @@ export const api = {
   },
   getAppointmentQueueSummary: (params = {}) => {
     const qs = new URLSearchParams(
-      Object.entries(params).filter(([, v]) => v !== undefined && v !== "")
+      Object.entries({ tzOffsetMinutes: new Date().getTimezoneOffset(), ...params }).filter(
+        ([, v]) => v !== undefined && v !== ""
+      )
     ).toString();
     return request(`/appointments/queue-summary${qs ? `?${qs}` : ""}`);
   },
   createAppointment: (payload) =>
-    request("/appointments", { method: "POST", body: JSON.stringify(payload) }),
+    request("/appointments", {
+      method: "POST",
+      body: JSON.stringify({ tzOffsetMinutes: new Date().getTimezoneOffset(), ...payload }),
+    }),
   updateAppointment: (id, payload) =>
     request(`/appointments/${id}`, { method: "PATCH", body: JSON.stringify(payload) }),
   cancelAppointment: (id, payload = {}) =>
     request(`/appointments/${id}/cancel`, { method: "PATCH", body: JSON.stringify(payload) }),
   rescheduleAppointment: (id, payload = {}) =>
-    request(`/appointments/${id}/reschedule`, { method: "PATCH", body: JSON.stringify(payload) }),
+    request(`/appointments/${id}/reschedule`, {
+      method: "PATCH",
+      body: JSON.stringify({ tzOffsetMinutes: new Date().getTimezoneOffset(), ...payload }),
+    }),
   saveAppointmentNotes: (id, payload = {}) =>
     request(`/appointments/${id}/notes`, { method: "POST", body: JSON.stringify(payload) }),
   getPrescriptions: (search = "", doctorName = "", patientCode = "") => {

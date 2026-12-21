@@ -28,7 +28,7 @@ import { PortalLayout } from "../components/PortalLayout";
 import { DoctorAvatar } from "../components/DoctorAvatar";
 import { DoctorReviewsModal } from "../components/DoctorReviewsModal";
 import { PaginationControls } from "../components/PaginationControls";
-import { ChatMessageSkeleton } from "../components/Skeleton";
+import { BestDoctorMatcherSkeleton, ChatMessageSkeleton } from "../components/Skeleton";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 
@@ -692,20 +692,34 @@ export function AiAssistantPage() {
                 )
               )}
               {loading && (
-                <div
-                  className="vb-card"
-                  style={{
-                    alignSelf: "flex-start",
-                    padding: "0.75rem 1rem",
-                    borderRadius: 14,
-                    background: "#f8fbfd",
-                    border: "1px solid #d9eaf2",
-                  }}
-                >
-                  <div style={{ fontSize: "0.78rem", color: "#0b848c", fontWeight: 700, marginBottom: "0.35rem" }}>
-                    AI Doctor is analyzing your health concern...
+                <div style={{ display: "flex", alignItems: "flex-start", gap: "0.65rem" }}>
+                  <div
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: "50%",
+                      background: "#e1f4f6",
+                      display: "grid",
+                      placeItems: "center",
+                      flexShrink: 0,
+                    }}
+                  >
+                    <Bot size={18} color="#0b848c" />
                   </div>
-                  <ChatMessageSkeleton />
+                  <div
+                    style={{
+                      background: "#f3f7fc",
+                      border: "1px solid #e3edf7",
+                      borderRadius: 16,
+                      padding: "1rem 1.15rem",
+                      maxWidth: "88%",
+                    }}
+                  >
+                    <div style={{ fontSize: "0.78rem", color: "#0b848c", fontWeight: 700, marginBottom: "0.45rem" }}>
+                      AI Doctor is analyzing your health concern...
+                    </div>
+                    <ChatMessageSkeleton />
+                  </div>
                 </div>
               )}
             </div>
@@ -839,6 +853,9 @@ export function AiAssistantPage() {
           </button>
         </form>
 
+        {recLoading && recommendedDoctors.length === 0 ? (
+          <BestDoctorMatcherSkeleton count={2} />
+        ) : (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "0.85rem", flex: 1, minHeight: 0, overflow: "hidden" }}>
           {pagedDoctors.map((doc, index) => (
             <motion.div
@@ -923,6 +940,7 @@ export function AiAssistantPage() {
             </motion.div>
           ))}
         </div>
+        )}
         <PaginationControls
           page={safeDocPage}
           totalPages={totalDocPages}

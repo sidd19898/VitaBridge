@@ -16,7 +16,11 @@ import { EhrEntryModal } from "../components/EhrEntryModal";
 import { PrescriptionPdfModal } from "../components/PrescriptionPdfModal";
 import { UnifiedEhrTimeline } from "../components/UnifiedEhrTimeline";
 import { PaginationControls } from "../components/PaginationControls";
-import { EhrTimelineSkeleton } from "../components/Skeleton";
+import {
+  EhrTimelineSkeleton,
+  PatientDirectorySkeleton,
+  Skeleton,
+} from "../components/Skeleton";
 import { api } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import { getActiveDoctorName } from "../utils/doctorUtils";
@@ -203,7 +207,10 @@ export function DoctorPatientRecordsPage() {
             </div>
           </div>
 
-          <div style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+          <div style={{ flex: 1, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>
+            {loadingPatients && patients.length === 0 ? (
+              <PatientDirectorySkeleton count={5} />
+            ) : (
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.86rem" }}>
               <thead>
                 <tr style={{ borderBottom: "1px solid #e4eff7", textAlign: "left", color: "#0C2454" }}>
@@ -253,7 +260,9 @@ export function DoctorPatientRecordsPage() {
                 })}
               </tbody>
             </table>
+            )}
           </div>
+          {!(loadingPatients && patients.length === 0) && (
           <PaginationControls
             page={safePatPage}
             totalPages={totalPatPages}
@@ -262,14 +271,25 @@ export function DoctorPatientRecordsPage() {
             itemLabel="patients"
             onPageChange={setPatientsPage}
           />
+          )}
         </div>
           );
         })()}
 
         {/* Right: Selected Patient EHR */}
         {loadingPatients && !selected ? (
-          <div className="vb-card" style={{ padding: "1.15rem", display: "flex", flexDirection: "column", minHeight: 360 }}>
-            <EhrTimelineSkeleton count={3} />
+          <div className="vb-card" style={{ padding: "1rem 1.15rem", display: "flex", flexDirection: "column", justifyContent: "space-between", minHeight: 0, overflow: "hidden" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.85rem", marginBottom: "0.7rem", flexShrink: 0 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.85rem", flex: 1 }}>
+                <Skeleton width={50} height={50} radius="50%" />
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem", flex: 1 }}>
+                  <Skeleton width="42%" height={18} />
+                  <Skeleton width="58%" height={13} />
+                </div>
+              </div>
+              <Skeleton width={96} height={32} radius={9} />
+            </div>
+            <EhrTimelineSkeleton count={2} showAllergyWarning={false} />
           </div>
         ) : selected && (
           <div className="vb-card" style={{ padding: "1rem 1.15rem", display: "flex", flexDirection: "column", justifyContent: "space-between", minHeight: 0, overflow: "hidden" }}>
