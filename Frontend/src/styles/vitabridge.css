@@ -852,7 +852,7 @@
   }
 }
 
-/* Portal Shell — fixed non-scrolling 100dvh viewport */
+/* Portal Shell — pinned topbar with responsive scrollable main workspace */
 .vb-portal-shell {
   height: 100dvh;
   max-height: 100dvh;
@@ -962,10 +962,10 @@
 
 .vb-mobile-drawer {
   position: fixed;
-  top: 64px;
+  top: 58px;
   right: 0;
   width: min(300px, 85vw);
-  height: calc(100vh - 64px);
+  height: calc(100dvh - 58px);
   background: #ffffff;
   border-left: 1px solid #e2e8f0;
   box-shadow: -12px 0 32px rgba(15, 23, 42, 0.12);
@@ -1176,6 +1176,8 @@
   .vb-split-rx,
   .vb-split-find-docs {
     grid-template-columns: 1fr !important;
+    flex: none;
+    overflow: visible;
   }
   .vb-ai-triage-mid {
     border-left: none;
@@ -1186,14 +1188,20 @@
   }
 }
 
+@media (max-height: 679px) {
+  .vb-split-consult,
+  .vb-split-tele,
+  .vb-split-doc-tele,
+  .vb-tele-active-grid,
+  .vb-split-records,
+  .vb-split-rx,
+  .vb-split-find-docs {
+    flex: none;
+    overflow: visible;
+  }
+}
+
 @media (max-width: 640px) {
-  .vb-portal-body {
-    padding: 0.85rem 0.75rem 1.5rem;
-  }
-  .vb-main-panel {
-    padding: 1rem;
-    border-radius: 16px;
-  }
   .vb-info-2col {
     grid-template-columns: 1fr;
   }
@@ -1284,7 +1292,10 @@
 .vb-main-panel {
   flex: 1;
   min-height: 0;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: #b8d3e3 transparent;
   display: flex;
   flex-direction: column;
   background: #f7fbfe;
@@ -1294,12 +1305,173 @@
   box-shadow: 0 8px 26px rgba(12, 36, 84, 0.04);
 }
 
+.vb-main-panel::-webkit-scrollbar {
+  width: 7px;
+}
+
+.vb-main-panel::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.vb-main-panel::-webkit-scrollbar-thumb {
+  background: #bdd6e5;
+  border-radius: 9999px;
+}
+
+.vb-main-panel::-webkit-scrollbar-thumb:hover {
+  background: #0a8d86;
+}
+
 .vb-page-transition {
-  flex: 1;
+  flex: 1 0 auto;
+  width: 100%;
   min-height: 0;
-  overflow: hidden;
   display: flex;
   flex-direction: column;
+}
+
+@media (min-width: 961px) and (min-height: 680px) {
+  .vb-portal-fit .vb-main-panel {
+    overflow: hidden;
+  }
+  .vb-portal-fit .vb-page-transition {
+    flex: 1 1 0%;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+  }
+}
+
+@media (max-width: 960px) {
+  .vb-portal-shell {
+    height: auto;
+    min-height: 100dvh;
+    max-height: none;
+    overflow: visible;
+  }
+  .vb-portal-topbar {
+    position: sticky;
+    top: 0;
+  }
+  .vb-portal-body {
+    overflow: visible;
+    padding: 0.75rem 0.9rem 1.25rem;
+  }
+  .vb-main-panel {
+    overflow: visible;
+  }
+}
+
+@media (max-width: 640px) {
+  .vb-portal-body {
+    padding: 0.85rem 0.75rem 1.5rem;
+  }
+  .vb-main-panel {
+    padding: 1rem;
+    border-radius: 16px;
+  }
+}
+
+/* Doctor Consultations Responsive Table & Toolbar */
+.vb-consult-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.85rem;
+  border-bottom: 1px solid #e4eff7;
+  padding-bottom: 0.65rem;
+  margin-bottom: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.vb-consult-tabs {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.vb-consult-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.vb-consult-select {
+  border: 1px solid #d5e3ef;
+  border-radius: 9px;
+  padding: 0.42rem 0.7rem;
+  font-size: 0.82rem;
+  color: #0c2454;
+  background: #ffffff;
+}
+
+.vb-consult-search {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  border: 1px solid #d5e3ef;
+  border-radius: 9px;
+  padding: 0.38rem 0.7rem;
+  background: #ffffff;
+  min-width: 185px;
+}
+
+.vb-consult-table-wrap {
+  flex: 1 0 auto;
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: #b8d3e3 #f1f6fa;
+}
+
+.vb-consult-table {
+  width: 100%;
+  min-width: 740px;
+  border-collapse: collapse;
+  font-size: 0.87rem;
+}
+
+.vb-consult-table th {
+  white-space: nowrap;
+}
+
+.vb-consult-mobile-list {
+  display: none;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.vb-consult-mobile-card {
+  border: 1px solid #e1edf5;
+  border-radius: 14px;
+  padding: 0.85rem 0.9rem;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+@media (max-width: 767px) {
+  .vb-consult-controls {
+    width: 100%;
+  }
+  .vb-consult-select {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
+  .vb-consult-search {
+    flex: 1 1 100%;
+    min-width: 0;
+    width: 100%;
+  }
+  .vb-consult-table-wrap {
+    display: none;
+  }
+  .vb-consult-mobile-list {
+    display: flex;
+  }
 }
 
 .vb-page-header {

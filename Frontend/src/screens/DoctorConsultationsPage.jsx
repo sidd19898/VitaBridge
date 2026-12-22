@@ -45,7 +45,7 @@ function TypeDonut({ videoPct, chatPct }) {
   const circumference = 2 * Math.PI * radius;
   const videoDash = (videoPct / 100) * circumference;
   return (
-    <svg width="56" height="56" viewBox="0 0 56 56" aria-label="Consultation type split">
+    <svg width="56" height="56" viewBox="0 0 56 56" style={{ flexShrink: 0 }} aria-label="Consultation type split">
       <circle
         cx="28"
         cy="28"
@@ -473,6 +473,165 @@ export function DoctorConsultationsPage() {
     }
   }
 
+  // Renders the consultation modality pill used across desktop table rows and mobile cards.
+  function renderTypeBadge(row) {
+    return (
+      <span
+        style={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: 5,
+          background: row.type === "physical" ? "#e0f2fe" : "#eef4f8",
+          border: "1px solid #d5e2ec",
+          borderRadius: 9999,
+          padding: "0.22rem 0.7rem",
+          fontSize: "0.78rem",
+          fontWeight: 600,
+          color: row.type === "physical" ? "#0369a1" : "#0C2454",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {row.type === "physical" ? (
+          <Building2 size={13} color="#0369a1" />
+        ) : row.type === "video" ? (
+          <Video size={13} color="#0b848c" />
+        ) : (
+          <MessageSquare size={13} color="#0b848c" />
+        )}
+        {row.typeLabel}
+      </span>
+    );
+  }
+
+  // Renders status pill and payment status sub-label consistently across views.
+  function renderStatusBlock(row, alignRight = false) {
+    return (
+      <div style={{ display: "flex", flexDirection: "column", alignItems: alignRight ? "flex-end" : "flex-start", gap: 4 }}>
+        <span
+          style={{
+            display: "inline-block",
+            borderRadius: 9999,
+            padding: "0.22rem 0.7rem",
+            fontSize: "0.76rem",
+            fontWeight: 700,
+            whiteSpace: "nowrap",
+            background:
+              row.status === "Upcoming"
+                ? "#dcf4f2"
+                : row.status === "Pending"
+                ? "#fef3c7"
+                : row.status === "Declined" || row.status === "Cancelled"
+                ? "#fee2e2"
+                : "#eef2f6",
+            color:
+              row.status === "Upcoming"
+                ? "#0a7d77"
+                : row.status === "Pending"
+                ? "#b45309"
+                : row.status === "Declined" || row.status === "Cancelled"
+                ? "#b91c1c"
+                : "#475569",
+          }}
+        >
+          {row.status === "Pending"
+            ? "Pending Approval"
+            : row.status === "Cancelled"
+            ? "Cancelled by Patient"
+            : row.status}
+        </span>
+        {row.source === "appointment" && (
+          <span
+            style={{
+              fontSize: "0.71rem",
+              fontWeight: 700,
+              whiteSpace: "nowrap",
+              color:
+                row.paymentStatus === "Accepted"
+                  ? "#166534"
+                  : row.paymentStatus === "Refunded"
+                  ? "#b91c1c"
+                  : "#0369a1",
+            }}
+          >
+            {row.paymentStatus === "Accepted"
+              ? `Payment Accepted (₹${row.paymentAmount || 500})`
+              : row.paymentStatus === "Refunded"
+              ? `Refunded (₹${row.refundAmount || row.paymentAmount || 500})`
+              : `Paid (₹${row.paymentAmount || 500})`}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  // Renders contextual row actions (Accept/Reject, EHR/Join Video, or View Summary).
+  function renderRowActions(row, compactMobile = false) {
+    const wrapStyle = compactMobile
+      ? { display: "flex", gap: "0.45rem", flexWrap: "wrap", width: "100%" }
+      : { display: "inline-flex", gap: "0.4rem" };
+
+    if (row.status === "Pending" && row.rawAppointment) {
+      return (
+        <div style={wrapStyle}>
+          <button
+            type="button"
+            className="vb-btn-outline-rect"
+            style={{ color: "#dc2626", borderColor: "#fecaca", padding: "0.35rem 0.7rem", fontSize: "0.78rem", flex: compactMobile ? 1 : undefined }}
+            onClick={() => promptAppointmentDecision(row.rawAppointment, "Rejected")}
+          >
+            <XCircle size={13} /> Reject
+          </button>
+          <button
+            type="button"
+            className="vb-btn-primary-rect"
+            style={{ padding: "0.35rem 0.75rem", fontSize: "0.78rem", flex: compactMobile ? 1 : undefined }}
+            onClick={() => promptAppointmentDecision(row.rawAppointment, "Confirmed")}
+          >
+            <CheckCircle2 size={13} /> Accept
+          </button>
+        </div>
+      );
+    }
+
+    if (row.status === "Upcoming") {
+      return (
+        <div style={wrapStyle}>
+          <button
+            type="button"
+            className="vb-btn-outline-rect"
+            style={{ padding: "0.38rem 0.7rem", fontSize: "0.78rem", flex: compactMobile ? "0 0 auto" : undefined }}
+            onClick={() => openPatientEhr(row)}
+          >
+            EHR
+          </button>
+          <button
+            type="button"
+            className="vb-btn-primary-rect"
+            style={{ padding: "0.38rem 0.9rem", fontSize: "0.8rem", flex: compactMobile ? 1 : undefined }}
+            onClick={() => openTelemedicineForRow(row)}
+          >
+            {row.type === "physical"
+              ? "Clinic Details"
+              : row.type === "chat"
+              ? "Open Chat"
+              : "Join Video"}
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <button
+        type="button"
+        className="vb-btn-outline-rect"
+        style={{ padding: "0.38rem 0.85rem", fontSize: "0.8rem", background: "#f8fafc", width: compactMobile ? "100%" : undefined }}
+        onClick={() => openPatientEhr(row)}
+      >
+        View Summary
+      </button>
+    );
+  }
+
   return (
     <PortalLayout mode="doctor">
       {/* Header */}
@@ -481,7 +640,7 @@ export function DoctorConsultationsPage() {
           <h1 className="vb-page-title">{currentDoctorName}</h1>
           <p className="vb-page-subtitle">Consultation Overview &amp; Schedule</p>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: "0.65rem" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.65rem", flexWrap: "wrap" }}>
           <button
             type="button"
             className="vb-btn-outline-rect"
@@ -727,25 +886,14 @@ export function DoctorConsultationsPage() {
       )}
 
       {/* Main Consultations Table Card */}
-      <div className="vb-card" style={{ flex: 1, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column", padding: "0.95rem 1.15rem" }}>
+      <div className="vb-card" style={{ flex: "1 0 auto", display: "flex", flexDirection: "column", padding: "0.95rem 1.15rem" }}>
         <h2 style={{ fontSize: "1.12rem", fontWeight: 800, color: "#0C2454", marginBottom: "0.45rem", flexShrink: 0 }}>
           Consultations
         </h2>
 
         {/* Filter Tabs + Controls */}
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: "0.85rem",
-            borderBottom: "1px solid #e4eff7",
-            paddingBottom: "0.65rem",
-            marginBottom: "0.75rem",
-            flexWrap: "wrap",
-          }}
-        >
-          <div style={{ display: "flex", gap: "0.45rem", flexWrap: "wrap" }}>
+        <div className="vb-consult-toolbar">
+          <div className="vb-consult-tabs">
             {[
               { id: "all", label: `All (${consultationRows.length})` },
               { id: "upcoming", label: `Upcoming (${upcomingRows.length + pendingRows.length})` },
@@ -767,6 +915,7 @@ export function DoctorConsultationsPage() {
                     fontWeight: active ? 700 : 500,
                     color: active ? "#0C2454" : "#526a88",
                     cursor: "pointer",
+                    whiteSpace: "nowrap",
                   }}
                 >
                   {t.label}
@@ -775,18 +924,12 @@ export function DoctorConsultationsPage() {
             })}
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: "0.55rem", flexWrap: "wrap" }}>
+          <div className="vb-consult-controls">
             <select
+              className="vb-consult-select"
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
-              style={{
-                border: "1px solid #d5e3ef",
-                borderRadius: 9,
-                padding: "0.42rem 0.7rem",
-                fontSize: "0.82rem",
-                color: "#0C2454",
-                background: "#fff",
-              }}
+              aria-label="Filter by consultation type"
             >
               <option value="all">Consultation Type</option>
               <option value="video">Video Call</option>
@@ -795,49 +938,33 @@ export function DoctorConsultationsPage() {
             </select>
 
             <select
+              className="vb-consult-select"
               value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value)}
-              style={{
-                border: "1px solid #d5e3ef",
-                borderRadius: 9,
-                padding: "0.42rem 0.7rem",
-                fontSize: "0.82rem",
-                color: "#0C2454",
-                background: "#fff",
-              }}
+              aria-label="Filter by date range"
             >
               <option value="all">Date range</option>
               <option value="upcoming">Upcoming / Active</option>
               <option value="past">Past Consultations</option>
             </select>
 
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "0.4rem",
-                border: "1px solid #d5e3ef",
-                borderRadius: 9,
-                padding: "0.38rem 0.7rem",
-                background: "#fff",
-                minWidth: 185,
-              }}
-            >
+            <div className="vb-consult-search">
               <input
                 type="text"
                 placeholder="Search patient..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                style={{ border: "none", outline: "none", fontSize: "0.83rem", flex: 1 }}
+                aria-label="Search patient consultations"
+                style={{ border: "none", outline: "none", fontSize: "0.83rem", flex: 1, minWidth: 0, background: "transparent" }}
               />
-              <Search size={15} color="#526a88" />
+              <Search size={15} color="#526a88" style={{ flexShrink: 0 }} />
             </div>
           </div>
         </div>
 
-        {/* Table */}
-        <div style={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.87rem" }}>
+        {/* Desktop & Tablet Table */}
+        <div className="vb-consult-table-wrap">
+          <table className="vb-consult-table">
             <thead>
               <tr style={{ textAlign: "left", color: "#0C2454", borderBottom: "1px solid #e4eff7" }}>
                 <th style={{ padding: "0.65rem 0.55rem", fontWeight: 700 }}>Date &amp; Time</th>
@@ -869,7 +996,7 @@ export function DoctorConsultationsPage() {
                     <td style={{ padding: "0.75rem 0.55rem", fontWeight: 600, color: "#0C2454" }}>
                       <div>{row.patientName} ({row.patientCode})</div>
                       {row.appointmentNumber && (row.status === "Upcoming" || row.status === "Pending") && (
-                        <div style={{ display: "inline-flex", gap: 6, marginTop: 3, fontSize: "0.72rem" }}>
+                        <div style={{ display: "inline-flex", flexWrap: "wrap", gap: 6, marginTop: 3, fontSize: "0.72rem" }}>
                           <span style={{ background: "#075b67", color: "#fff", padding: "0.1rem 0.45rem", borderRadius: 9999, fontWeight: 700 }}>
                             Appt #{row.appointmentNumber}
                           </span>
@@ -887,146 +1014,78 @@ export function DoctorConsultationsPage() {
                         </div>
                       )}
                     </td>
-                    <td style={{ padding: "0.75rem 0.55rem" }}>
-                      <span
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: 5,
-                          background: row.type === "physical" ? "#e0f2fe" : "#eef4f8",
-                          border: "1px solid #d5e2ec",
-                          borderRadius: 9999,
-                          padding: "0.22rem 0.7rem",
-                          fontSize: "0.78rem",
-                          fontWeight: 600,
-                          color: row.type === "physical" ? "#0369a1" : "#0C2454",
-                        }}
-                      >
-                        {row.type === "physical" ? (
-                          <Building2 size={13} color="#0369a1" />
-                        ) : row.type === "video" ? (
-                          <Video size={13} color="#0b848c" />
-                        ) : (
-                          <MessageSquare size={13} color="#0b848c" />
-                        )}
-                        {row.typeLabel}
-                      </span>
-                    </td>
+                    <td style={{ padding: "0.75rem 0.55rem" }}>{renderTypeBadge(row)}</td>
                     <td style={{ padding: "0.75rem 0.55rem", color: "#334155" }}>{row.reason}</td>
-                    <td style={{ padding: "0.75rem 0.55rem" }}>
-                      <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-start", gap: 4 }}>
-                        <span
-                          style={{
-                            display: "inline-block",
-                            borderRadius: 9999,
-                            padding: "0.22rem 0.7rem",
-                            fontSize: "0.76rem",
-                            fontWeight: 700,
-                            background:
-                              row.status === "Upcoming"
-                                ? "#dcf4f2"
-                                : row.status === "Pending"
-                                ? "#fef3c7"
-                                : row.status === "Declined" || row.status === "Cancelled"
-                                ? "#fee2e2"
-                                : "#eef2f6",
-                            color:
-                              row.status === "Upcoming"
-                                ? "#0a7d77"
-                                : row.status === "Pending"
-                                ? "#b45309"
-                                : row.status === "Declined" || row.status === "Cancelled"
-                                ? "#b91c1c"
-                                : "#475569",
-                          }}
-                        >
-                          {row.status === "Pending"
-                            ? "Pending Approval"
-                            : row.status === "Cancelled"
-                            ? "Cancelled by Patient"
-                            : row.status}
-                        </span>
-                        {row.source === "appointment" && (
-                          <span
-                            style={{
-                              fontSize: "0.71rem",
-                              fontWeight: 700,
-                              color:
-                                row.paymentStatus === "Accepted"
-                                  ? "#166534"
-                                  : row.paymentStatus === "Refunded"
-                                  ? "#b91c1c"
-                                  : "#0369a1",
-                            }}
-                          >
-                            {row.paymentStatus === "Accepted"
-                              ? `Payment Accepted (₹${row.paymentAmount || 500})`
-                              : row.paymentStatus === "Refunded"
-                              ? `Refunded (₹${row.refundAmount || row.paymentAmount || 500})`
-                              : `Paid (₹${row.paymentAmount || 500})`}
-                          </span>
-                        )}
-                      </div>
-                    </td>
+                    <td style={{ padding: "0.75rem 0.55rem" }}>{renderStatusBlock(row)}</td>
                     <td style={{ padding: "0.75rem 0.55rem", textAlign: "right", whiteSpace: "nowrap" }}>
-                      {row.status === "Pending" && row.rawAppointment ? (
-                        <div style={{ display: "inline-flex", gap: "0.4rem" }}>
-                          <button
-                            type="button"
-                            className="vb-btn-outline-rect"
-                            style={{ color: "#dc2626", borderColor: "#fecaca", padding: "0.35rem 0.7rem", fontSize: "0.78rem" }}
-                            onClick={() => promptAppointmentDecision(row.rawAppointment, "Rejected")}
-                          >
-                            <XCircle size={13} /> Reject
-                          </button>
-                          <button
-                            type="button"
-                            className="vb-btn-primary-rect"
-                            style={{ padding: "0.35rem 0.75rem", fontSize: "0.78rem" }}
-                            onClick={() => promptAppointmentDecision(row.rawAppointment, "Confirmed")}
-                          >
-                            <CheckCircle2 size={13} /> Accept
-                          </button>
-                        </div>
-                      ) : row.status === "Upcoming" ? (
-                        <div style={{ display: "inline-flex", gap: "0.4rem" }}>
-                          <button
-                            type="button"
-                            className="vb-btn-outline-rect"
-                            style={{ padding: "0.38rem 0.7rem", fontSize: "0.78rem" }}
-                            onClick={() => openPatientEhr(row)}
-                          >
-                            EHR
-                          </button>
-                          <button
-                            type="button"
-                            className="vb-btn-primary-rect"
-                            style={{ padding: "0.38rem 0.9rem", fontSize: "0.8rem" }}
-                            onClick={() => openTelemedicineForRow(row)}
-                          >
-                            {row.type === "physical"
-                              ? "Clinic Details"
-                              : row.type === "chat"
-                              ? "Open Chat"
-                              : "Join Video"}
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          className="vb-btn-outline-rect"
-                          style={{ padding: "0.38rem 0.85rem", fontSize: "0.8rem", background: "#f8fafc" }}
-                          onClick={() => openPatientEhr(row)}
-                        >
-                          View Summary
-                        </button>
-                      )}
+                      {renderRowActions(row)}
                     </td>
                   </tr>
                 ))
               )}
             </tbody>
           </table>
+        </div>
+
+        {/* Mobile Card View (<768px) */}
+        <div className="vb-consult-mobile-list">
+          {pagedRows.length === 0 ? (
+            <div style={{ padding: "1.5rem 0.75rem", textAlign: "center", color: "#64748b", fontSize: "0.86rem" }}>
+              No consultations match the selected filters.
+            </div>
+          ) : (
+            pagedRows.map((row) => (
+              <div key={`mobile-${row.id}`} className="vb-consult-mobile-card">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "0.6rem" }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 700, fontSize: "0.94rem", color: "#0C2454" }}>
+                      {row.patientName} ({row.patientCode})
+                    </div>
+                    <div style={{ fontSize: "0.8rem", color: "#334155", marginTop: 2 }}>
+                      {row.dateTimeLabel}
+                    </div>
+                    {row.estimatedReachTime && (row.status === "Upcoming" || row.status === "Pending") && (
+                      <div style={{ fontSize: "0.74rem", color: "#0b848c", fontWeight: 600, marginTop: 1 }}>
+                        Reach: {row.estimatedReachTime}
+                      </div>
+                    )}
+                  </div>
+                  {renderStatusBlock(row, true)}
+                </div>
+
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem", flexWrap: "wrap" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
+                    {renderTypeBadge(row)}
+                    <span style={{ fontSize: "0.8rem", color: "#475569", fontWeight: 500 }}>
+                      {row.reason}
+                    </span>
+                  </div>
+                  {row.appointmentNumber && (row.status === "Upcoming" || row.status === "Pending") && (
+                    <div style={{ display: "inline-flex", gap: 5, fontSize: "0.71rem" }}>
+                      <span style={{ background: "#075b67", color: "#fff", padding: "0.1rem 0.45rem", borderRadius: 9999, fontWeight: 700 }}>
+                        Appt #{row.appointmentNumber}
+                      </span>
+                      <span
+                        style={{
+                          background: row.isWaitlisted ? "#fef3c7" : "#dcfce7",
+                          color: row.isWaitlisted ? "#b45309" : "#15803d",
+                          padding: "0.1rem 0.45rem",
+                          borderRadius: 9999,
+                          fontWeight: 700,
+                        }}
+                      >
+                        {row.isWaitlisted ? `Queue #${row.queuePosition}` : "Queue #1"}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ paddingTop: "0.25rem", borderTop: "1px solid #eef4fa" }}>
+                  {renderRowActions(row, true)}
+                </div>
+              </div>
+            ))
+          )}
         </div>
 
         {/* Pagination Footer */}
@@ -1037,7 +1096,7 @@ export function DoctorConsultationsPage() {
             justifyContent: "space-between",
             alignItems: "center",
             gap: "0.75rem",
-            paddingTop: "0.6rem",
+            paddingTop: "0.75rem",
             flexWrap: "wrap",
             fontSize: "0.82rem",
             color: "#334d70",
@@ -1049,7 +1108,7 @@ export function DoctorConsultationsPage() {
             {filteredRows.length} consultations
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: "0.35rem" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.35rem", flexWrap: "wrap" }}>
             <button
               type="button"
               className="vb-btn-outline-rect"
@@ -1260,7 +1319,7 @@ export function DoctorConsultationsPage() {
             <div
               style={{
                 display: "grid",
-                gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
                 gap: "0.75rem",
                 background: "#f8fbfd",
                 border: "1px solid #d9e7f3",

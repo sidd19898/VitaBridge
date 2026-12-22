@@ -251,7 +251,7 @@ export function AiAssistantPage() {
   }
 
   return (
-    <PortalLayout mode="patient">
+    <PortalLayout mode="patient" fitViewport>
       <div className="vb-page-header">
         <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
           <Sparkles size={32} color="#0b848c" />

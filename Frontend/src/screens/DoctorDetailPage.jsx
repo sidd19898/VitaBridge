@@ -412,7 +412,7 @@ export function DoctorDetailPage() {
       </div>
 
       {/* Full-Width Tab Content */}
-      <div style={{ flex: 1, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column", gap: "0.8rem" }}>
+      <div style={{ flex: "1 0 auto", display: "flex", flexDirection: "column", gap: "0.8rem" }}>
           {activeTab === "about" && (
             <>
               <div className="vb-card" style={{ padding: "1.2rem 1.35rem" }}>

@@ -237,9 +237,7 @@ export function PatientAppointmentsListCard({
     <div
       className="vb-card"
       style={{
-        flex: 1,
-        minHeight: 0,
-        overflow: "hidden",
+        flex: "1 0 auto",
         display: "flex",
         flexDirection: "column",
         padding: "1.05rem 1.15rem",
@@ -370,7 +368,7 @@ export function PatientAppointmentsListCard({
       )}
 
       {/* Appointments List */}
-      <div style={{ flex: 1, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column", gap: "0.58rem" }}>
+      <div style={{ flex: "1 0 auto", display: "flex", flexDirection: "column", gap: "0.58rem" }}>
         {loading && appointments.length === 0 ? (
           <AppointmentListSkeleton count={4} />
         ) : pageItems.length === 0 ? (

@@ -433,7 +433,7 @@ export function FindDoctorsPage() {
     visibleDoctors.find((d) => d._id === selectedDoctor?._id) || pagedDoctors[0] || visibleDoctors[0];
 
   return (
-    <PortalLayout mode="patient">
+    <PortalLayout mode="patient" fitViewport>
       <div className="vb-page-header">
         <div>
           <h1 className="vb-page-title">Find Doctors</h1>

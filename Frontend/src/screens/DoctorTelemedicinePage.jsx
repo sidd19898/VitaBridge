@@ -551,7 +551,7 @@ export function DoctorTelemedicinePage() {
   );
 
   return (
-    <PortalLayout mode="doctor" consultationLocked={isConsultationLocked}>
+    <PortalLayout mode="doctor" consultationLocked={isConsultationLocked} fitViewport>
       <div
         style={{
           flex: 1,

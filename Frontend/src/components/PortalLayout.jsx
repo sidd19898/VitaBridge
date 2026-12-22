@@ -44,7 +44,12 @@ const DOCTOR_NAV = [
 ];
 
 // React UI component (PortalLayout) rendering part of PortalLayout.
-export function PortalLayout({ mode = "patient", consultationLocked = false, children }) {
+export function PortalLayout({
+  mode = "patient",
+  consultationLocked = false,
+  fitViewport = false,
+  children,
+}) {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -259,7 +264,7 @@ export function PortalLayout({ mode = "patient", consultationLocked = false, chi
   }
 
   return (
-    <div className="vb-portal-shell">
+    <div className={`vb-portal-shell${fitViewport ? " vb-portal-fit" : ""}`}>
       <header className="vb-portal-topbar">
         {/* Left Section: Brand Logo & Wordmark */}
         <div style={{ display: "flex", alignItems: "center", gap: "10px", flexShrink: 0, whiteSpace: "nowrap" }}>
@@ -656,7 +661,7 @@ export function PortalLayout({ mode = "patient", consultationLocked = false, chi
           <div
             style={{
               position: "fixed",
-              inset: "64px 0 0 0",
+              inset: "58px 0 0 0",
               background: "rgba(15, 23, 42, 0.28)",
               zIndex: 55,
             }}

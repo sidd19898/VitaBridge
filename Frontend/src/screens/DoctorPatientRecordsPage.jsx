@@ -179,8 +179,8 @@ export function DoctorPatientRecordsPage() {
             safePatPage * PAT_PAGE_SIZE
           );
           return (
-        <div className="vb-card" style={{ padding: "1rem 1.1rem", display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", marginBottom: "0.75rem", flexShrink: 0 }}>
+        <div className="vb-card" style={{ padding: "1rem 1.1rem", display: "flex", flexDirection: "column", minWidth: 0 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", marginBottom: "0.75rem", flexShrink: 0, flexWrap: "wrap" }}>
             <h3 style={{ fontSize: "1.02rem" }}>Patient Records List</h3>
             <div
               style={{
@@ -207,7 +207,7 @@ export function DoctorPatientRecordsPage() {
             </div>
           </div>
 
-          <div style={{ flex: 1, minHeight: 0, overflow: "hidden", display: "flex", flexDirection: "column" }}>
+          <div style={{ flex: "1 0 auto", overflowX: "auto", display: "flex", flexDirection: "column" }}>
             {loadingPatients && patients.length === 0 ? (
               <PatientDirectorySkeleton count={5} />
             ) : (
@@ -278,7 +278,7 @@ export function DoctorPatientRecordsPage() {
 
         {/* Right: Selected Patient EHR */}
         {loadingPatients && !selected ? (
-          <div className="vb-card" style={{ padding: "1rem 1.15rem", display: "flex", flexDirection: "column", justifyContent: "space-between", minHeight: 0, overflow: "hidden" }}>
+          <div className="vb-card" style={{ padding: "1rem 1.15rem", display: "flex", flexDirection: "column", justifyContent: "space-between", minWidth: 0 }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.85rem", marginBottom: "0.7rem", flexShrink: 0 }}>
               <div style={{ display: "flex", alignItems: "center", gap: "0.85rem", flex: 1 }}>
                 <Skeleton width={50} height={50} radius="50%" />
@@ -292,7 +292,7 @@ export function DoctorPatientRecordsPage() {
             <EhrTimelineSkeleton count={2} showAllergyWarning={false} />
           </div>
         ) : selected && (
-          <div className="vb-card" style={{ padding: "1rem 1.15rem", display: "flex", flexDirection: "column", justifyContent: "space-between", minHeight: 0, overflow: "hidden" }}>
+          <div className="vb-card" style={{ padding: "1rem 1.15rem", display: "flex", flexDirection: "column", justifyContent: "space-between", minWidth: 0 }}>
             <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
               {/* Patient Header */}
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.85rem", marginBottom: "0.7rem", flexWrap: "wrap", flexShrink: 0 }}>

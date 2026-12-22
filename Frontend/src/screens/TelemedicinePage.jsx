@@ -567,7 +567,7 @@ export function TelemedicinePage() {
     ) : null;
 
   return (
-    <PortalLayout mode="patient" consultationLocked={isConsultationLocked}>
+    <PortalLayout mode="patient" consultationLocked={isConsultationLocked} fitViewport>
       {actionFeedback && (
         <div
           style={{

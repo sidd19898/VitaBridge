@@ -429,7 +429,7 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
       {loadingProfile ? (
         <ProfileFormSkeleton />
       ) : (
-      <div className="vb-profile-layout" style={{ minHeight: 0, maxHeight: "100%", alignItems: "start" }}>
+      <div className="vb-profile-layout" style={{ minHeight: 0, alignItems: "start" }}>
         {/* Left Profile Summary Card */}
         <div
           className="vb-card"
@@ -533,7 +533,7 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
         </div>
 
         {/* Right Tabs + Details Area */}
-        <div style={{ display: "flex", flexDirection: "column", minHeight: 0, overflow: "hidden" }}>
+        <div style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
           {/* 4 Pill Tabs */}
           <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap", marginBottom: "0.75rem", flexShrink: 0 }}>
             {[
@@ -572,7 +572,7 @@ export function PatientProfilePage({ defaultTab = "personal" }) {
 
           {/* Tab 1: Personal Info */}
           {activeTab === "personal" && (
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", flex: 1, minHeight: 0, overflowY: editingPersonal || editingEmergency ? "auto" : "hidden" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", flex: "1 0 auto" }}>
               {/* Personal Information Card */}
               <div className="vb-card" style={{ padding: "0.9rem 1.15rem" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.65rem" }}>

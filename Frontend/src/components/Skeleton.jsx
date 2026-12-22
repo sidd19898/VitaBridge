@@ -708,7 +708,7 @@ export function PrescriptionListSkeleton({ count = 4 }) {
 // Mirrors DoctorConsultationsPage (4 KPI cards + Consultations filter bar & table rows).
 export function ConsultationsDashboardSkeleton({ rowCount = 4 }) {
   return (
-    <div role="status" aria-label="Loading consultations" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, overflow: "hidden" }}>
+    <div role="status" aria-label="Loading consultations" style={{ display: "flex", flexDirection: "column", flex: "1 0 auto" }}>
       <div className="vb-kpi-4col">
         {Array.from({ length: 4 }).map((_, idx) => (
           <div key={idx} className="vb-card" style={{ padding: "0.72rem 1rem", display: "flex", flexDirection: "column", gap: "0.4rem" }}>
@@ -718,7 +718,7 @@ export function ConsultationsDashboardSkeleton({ rowCount = 4 }) {
         ))}
       </div>
 
-      <div className="vb-card" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", padding: "0.95rem 1.15rem", gap: "0.75rem" }}>
+      <div className="vb-card" style={{ flex: "1 0 auto", display: "flex", flexDirection: "column", padding: "0.95rem 1.15rem", gap: "0.75rem" }}>
         <Skeleton width={135} height={18} />
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #e4eff7", paddingBottom: "0.65rem", gap: "0.75rem", flexWrap: "wrap" }}>
           <div style={{ display: "flex", gap: "0.5rem" }}>
