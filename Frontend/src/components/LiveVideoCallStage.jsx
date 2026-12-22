@@ -44,9 +44,9 @@ export function LiveVideoCallStage({
   const {
     socketConnected,
     peerOnline,
+    peerInMeeting,
     callState,
     callMode,
-    incomingCall,
     muted,
     cameraOff,
     speakerMuted,
@@ -62,10 +62,8 @@ export function LiveVideoCallStage({
     remoteVideoRef,
     remoteAudioRef,
     bindStreams,
-    startCall,
-    acceptIncomingCall,
-    rejectIncomingCall,
-    endCall,
+    joinMeeting,
+    leaveMeeting,
     toggleMute,
     toggleCamera,
     toggleSpeaker,
@@ -74,7 +72,18 @@ export function LiveVideoCallStage({
 
   useEffect(() => {
     bindStreams?.();
-  }, [bindStreams, callState, hasRemoteVideo, hasLocalVideo]);
+    const checkFrames = () => {
+      if (remoteVideoRef.current?.videoWidth > 0) setRemoteFrameReady(true);
+      if (localVideoRef.current?.videoWidth > 0) setLocalFrameReady(true);
+      bindStreams?.();
+    };
+    document.addEventListener("visibilitychange", checkFrames);
+    window.addEventListener("focus", checkFrames);
+    return () => {
+      document.removeEventListener("visibilitychange", checkFrames);
+      window.removeEventListener("focus", checkFrames);
+    };
+  }, [bindStreams, callState, hasRemoteVideo, hasLocalVideo, remoteVideoRef, localVideoRef]);
 
   useEffect(() => {
     if (!hasRemoteVideo || callState === "idle") {
@@ -89,7 +98,7 @@ export function LiveVideoCallStage({
   }, [hasLocalVideo, cameraOff]);
 
   const isCallActive =
-    callState === "connected" || callState === "calling" || callState === "connecting";
+    callState === "connected" || callState === "waiting" || callState === "connecting";
   const isAudioCall = callState !== "idle" ? callMode === "audio" : preferredCallMode === "audio";
   const showWebRtcRemoteVideo = Boolean(
     hasRemoteVideo && remoteFrameReady && !remoteCameraOff && !isAudioCall
@@ -103,22 +112,22 @@ export function LiveVideoCallStage({
   const statusDotColor =
     callState === "connected"
       ? "#22c55e"
-      : callState === "calling" || callState === "incoming" || callState === "connecting"
+      : callState === "waiting" || callState === "connecting"
       ? "#f59e0b"
-      : peerOnline
+      : peerInMeeting || peerOnline
       ? "#22c55e"
       : "#94a3b8";
 
   const topPillText = !socketConnected
     ? `Connecting • ${remoteLabel}`
     : callState === "connected"
-    ? `${relayActive ? "Live Relay" : "Live"} • ${remoteLabel} (${formatCallDuration(callSeconds)})`
+    ? `${relayActive ? "In Meeting (Relay)" : "In Meeting"} • ${remoteLabel} (${formatCallDuration(callSeconds)})`
     : callState === "connecting"
-    ? `Connecting media • ${remoteLabel}...`
-    : callState === "calling"
-    ? `Calling ${remoteLabel}...`
-    : callState === "incoming"
-    ? `Incoming ${incomingCall?.callMode || "video"} call...`
+    ? `Connecting with ${remoteLabel}...`
+    : callState === "waiting"
+    ? `In Room • Waiting for ${remoteLabel}...`
+    : peerInMeeting
+    ? `${remoteLabel} is in the meeting room`
     : peerOnline
     ? `${remoteLabel} • Online`
     : remoteLabel;
@@ -249,7 +258,7 @@ export function LiveVideoCallStage({
             }}
           />
         )}
-        {!showLiveRemoteVideo && (isAudioCall || isCallActive) && (
+        {!showLiveRemoteVideo && (isAudioCall || isCallActive || !canStartCall) && (
           <div
             style={{
               position: "absolute",
@@ -272,21 +281,28 @@ export function LiveVideoCallStage({
                 gap: "0.6rem",
                 fontSize: "0.86rem",
                 fontWeight: 700,
+                textAlign: "center",
               }}
             >
               {isAudioCall ? <Phone size={18} color="#34d399" /> : <VideoOff size={18} color="#fbbf24" />}
               <span>
-                {isAudioCall
+                {!canStartCall && callState === "idle"
+                  ? "Session Completed — Book or confirm a new appointment for live video"
+                  : isAudioCall
                   ? callState === "connected"
-                    ? `Audio Call Active • ${formatCallDuration(callSeconds)}`
-                    : "Audio Consultation Mode"
+                    ? `Audio Meeting Active • ${formatCallDuration(callSeconds)}`
+                    : callState === "waiting"
+                    ? `Waiting for ${remoteLabel} to join audio room...`
+                    : "Audio Consultation Room"
                   : remoteCameraOff
                   ? `${remoteLabel}'s camera is off / audio connected`
                   : callState === "connecting"
-                  ? `Establishing camera link with ${remoteLabel}...`
+                  ? `Connecting with ${remoteLabel}...`
                   : callState === "connected"
                   ? `Waiting for ${remoteLabel}'s video...`
-                  : `Calling ${remoteLabel}...`}
+                  : peerInMeeting
+                  ? `Connecting with ${remoteLabel}...`
+                  : `Waiting for ${remoteLabel} to join the room...`}
               </span>
             </div>
           </div>
@@ -389,7 +405,7 @@ export function LiveVideoCallStage({
           </button>
         </div>
 
-        {/* Idle Call Prompt Pill */}
+        {/* Idle Room Prompt Pill */}
         {callState === "idle" && canStartCall && (
           <div
             style={{
@@ -403,7 +419,7 @@ export function LiveVideoCallStage({
           >
             <button
               type="button"
-              onClick={() => startCall(preferredCallMode === "audio" ? "audio" : "video")}
+              onClick={() => joinMeeting(preferredCallMode === "audio" ? "audio" : "video")}
               style={{
                 background: "rgba(10, 141, 134, 0.92)",
                 border: "1px solid rgba(255,255,255,0.22)",
@@ -419,71 +435,8 @@ export function LiveVideoCallStage({
               }}
             >
               <PhoneCall size={13} />
-              {preferredCallMode === "audio" ? "Connect Audio Call" : "Connect Live Video"}
+              {preferredCallMode === "audio" ? "Rejoin Audio Room" : "Rejoin Video Room"}
             </button>
-          </div>
-        )}
-
-        {/* Incoming Call Overlay Banner */}
-        {callState === "incoming" && (
-          <div
-            style={{
-              position: "absolute",
-              top: 52,
-              left: "50%",
-              transform: "translateX(-50%)",
-              width: "min(440px, 92%)",
-              background: "linear-gradient(90deg, #065f46 0%, #0a8d86 100%)",
-              borderRadius: 12,
-              padding: "0.55rem 0.9rem",
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              gap: "0.65rem",
-              boxShadow: "0 12px 28px rgba(2, 6, 23, 0.45)",
-              zIndex: 6,
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "0.5rem", fontWeight: 700, fontSize: "0.82rem" }}>
-              <PhoneCall size={16} />
-              <span>
-                {incomingCall?.callerName || remoteLabel} ({incomingCall?.callMode === "audio" ? "Audio" : "Video"})
-              </span>
-            </div>
-            <div style={{ display: "flex", gap: "0.45rem" }}>
-              <button
-                type="button"
-                onClick={rejectIncomingCall}
-                style={{
-                  background: "#dc2626",
-                  border: "none",
-                  color: "#fff",
-                  borderRadius: 8,
-                  padding: "0.32rem 0.72rem",
-                  fontWeight: 700,
-                  fontSize: "0.76rem",
-                  cursor: "pointer",
-                }}
-              >
-                Decline
-              </button>
-              <button
-                type="button"
-                onClick={acceptIncomingCall}
-                style={{
-                  background: "#ffffff",
-                  border: "none",
-                  color: "#065f46",
-                  borderRadius: 8,
-                  padding: "0.32rem 0.78rem",
-                  fontWeight: 700,
-                  fontSize: "0.76rem",
-                  cursor: "pointer",
-                }}
-              >
-                Answer
-              </button>
-            </div>
           </div>
         )}
 
@@ -682,12 +635,12 @@ export function LiveVideoCallStage({
             })}
           {renderDockButton({
             icon: <PhoneOff size={16} />,
-            label: isCallActive ? "Leave Call" : leaveLabel,
+            label: isCallActive ? "Leave Room" : leaveLabel,
             danger: true,
             disabled: !isCallActive && !onEndConsultation,
             onClick: () => {
               if (isCallActive) {
-                endCall();
+                leaveMeeting();
               } else {
                 onEndConsultation?.();
               }

@@ -8,7 +8,13 @@ import { DoubleConfirmModal } from "./DoubleConfirmModal";
 import { AppointmentRequestsSkeleton } from "./Skeleton";
 
 // React UI component (AppointmentRequestsCard) rendering part of AppointmentRequestsCard.
-export function AppointmentRequestsCard({ doctorName, onAccepted, compactWhenEmpty = false }) {
+export function AppointmentRequestsCard({
+  doctorName,
+  onAccepted,
+  onDecision,
+  compactWhenEmpty = false,
+  compact = false,
+}) {
   const [requests, setRequests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [pendingAction, setPendingAction] = useState(null);
@@ -40,8 +46,8 @@ export function AppointmentRequestsCard({ doctorName, onAccepted, compactWhenEmp
   if (loading && requests.length === 0) {
     if (compactWhenEmpty) return null;
     return (
-      <div className="vb-card" style={{ padding: "1.1rem 1.25rem", marginBottom: "1.15rem" }}>
-        <AppointmentRequestsSkeleton count={2} />
+      <div className="vb-card" style={{ padding: compact ? "0.85rem 1rem" : "1.1rem 1.25rem", marginBottom: compact ? 0 : "1.15rem", flexShrink: 0 }}>
+        <AppointmentRequestsSkeleton count={compact ? 1 : 2} />
       </div>
     );
   }
@@ -91,6 +97,7 @@ export function AppointmentRequestsCard({ doctorName, onAccepted, compactWhenEmp
       } else {
         setFeedback(`Rejected appointment request from ${pendingAction.req.patientName}. Full refund of ₹${amt} issued.`);
       }
+      onDecision?.(res.data || pendingAction.req, pendingAction.status, res);
       setPendingAction(null);
       setTimeout(() => setFeedback(""), 5000);
     } finally {
@@ -99,7 +106,14 @@ export function AppointmentRequestsCard({ doctorName, onAccepted, compactWhenEmp
   }
 
   return (
-    <div className="vb-card" style={{ padding: "1.1rem 1.25rem", marginBottom: "1.15rem" }}>
+    <div
+      className="vb-card"
+      style={{
+        padding: compact ? "0.85rem 1.05rem" : "1.1rem 1.25rem",
+        marginBottom: compact ? 0 : "1.15rem",
+        flexShrink: 0,
+      }}
+    >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.75rem", marginBottom: pendingList.length || feedback ? "0.85rem" : 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
           <UserCheck size={19} color="#0b848c" />

@@ -262,12 +262,16 @@ export function TeleconsultLockedView({
               gap: "0.7rem",
             }}
           >
-            <div style={{ width: 66, height: 66, borderRadius: "50%", background: "#dbeafe", color: "#2563eb", display: "grid", placeItems: "center" }}>
-              <Lock size={30} />
+            <div style={{ width: 66, height: 66, borderRadius: "50%", background: isPending ? "#fef3c7" : "#dbeafe", color: isPending ? "#b45309" : "#2563eb", display: "grid", placeItems: "center" }}>
+              {isPending ? <Clock size={30} /> : <Lock size={30} />}
             </div>
-            <h2 style={{ fontSize: "1.55rem", color: "#0C2454" }}>Consultation Locked</h2>
+            <h2 style={{ fontSize: "1.55rem", color: "#0C2454" }}>
+              {isPending ? "Pending Appointment Approval" : "Consultation Locked"}
+            </h2>
             <p style={{ fontSize: "0.9rem", color: "#4e6785", margin: 0 }}>
-              You can join the consultation once the scheduled time begins.
+              {isPending
+                ? "Review and accept this incoming request in Incoming Appointment Requests above before starting the consultation."
+                : "You can join the consultation once the scheduled time begins."}
             </p>
             <div
               style={{
@@ -288,9 +292,11 @@ export function TeleconsultLockedView({
               </span>
             </div>
             <p style={{ fontSize: "0.84rem", color: "#526a88", margin: 0 }}>
-              Please wait until {startTimeLabel || timeDisplay} to start the session.
+              {isPending
+                ? "Accepting the request unlocks EHR access and enables early or scheduled consultation controls."
+                : `Please wait until ${startTimeLabel || timeDisplay} to start the session.`}
             </p>
-            {onOverrideLock && (
+            {onOverrideLock && !isPending && (
               <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "0.4rem", marginTop: "0.35rem" }}>
                 <button
                   type="button"
@@ -853,6 +859,7 @@ export function TeleconsultReadyView({
   doctorAvatarId = "meera",
   patientName = "Siddhant Angane",
   patientCode = "P00128",
+  peerInMeeting = false,
   onReschedule,
   onCancel,
   cancelBusy = false,
@@ -1045,9 +1052,13 @@ export function TeleconsultReadyView({
             </div>
             <LaptopConsultIllustration />
             <div>
-              <h3 style={{ fontSize: "1.12rem", color: "#0C2454", marginBottom: 4 }}>Patient is ready to join</h3>
+              <h3 style={{ fontSize: "1.12rem", color: "#0C2454", marginBottom: 4 }}>
+                {peerInMeeting ? `${patientName} is in the meeting room` : "Consultation Room Ready"}
+              </h3>
               <p style={{ fontSize: "0.82rem", color: "#526a88", margin: 0 }}>
-                Click the button below to start the live consultation session.
+                {peerInMeeting
+                  ? "Click Join Consultation below to enter the room and connect live."
+                  : "Join the shared room anytime — media connects automatically once both parties enter."}
               </p>
             </div>
             <button
@@ -1177,7 +1188,9 @@ export function TeleconsultReadyView({
               <div>
                 <h1 style={{ fontSize: "1.32rem", color: "#0C2454", margin: 0 }}>Consultation Ready to Start</h1>
                 <p style={{ fontSize: "0.82rem", color: "#526a88", margin: 0 }}>
-                  Review your booked consultation details and device readiness below.
+                  {peerInMeeting
+                    ? `${doctorName} is already in the meeting room — click Join Consultation to connect.`
+                    : "Review your booked consultation details and join the shared room anytime."}
                 </p>
               </div>
             </div>

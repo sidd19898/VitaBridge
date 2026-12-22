@@ -72,19 +72,19 @@ export function useTeleconsultRoom({
   userName,
   role,
   initialMode = "video",
-  autoAnswer = false,
 }) {
   const socketRef = useRef(null);
   const pcRef = useRef(null);
   const localStreamRef = useRef(null);
   const remoteStreamRef = useRef(null);
   const pendingIceRef = useRef([]);
-  const pendingOfferRef = useRef(null);
   const typingTimeoutRef = useRef(null);
   const iceServersRef = useRef(getDefaultIceServers());
   const callStateRef = useRef("idle");
   const callModeRef = useRef("video");
-  const autoAnswerRef = useRef(Boolean(autoAnswer));
+  const inMeetingRef = useRef(false);
+  const connectedPeerSocketIdRef = useRef("");
+  const meetingPeersRef = useRef([]);
   const peerAcceptedRef = useRef(false);
   const callTokenRef = useRef(0);
   const natFallbackTimerRef = useRef(null);
@@ -103,10 +103,10 @@ export function useTeleconsultRoom({
   const [sessionMode, setSessionMode] = useState(initialMode === "chat" ? "chat" : "video");
   const [messages, setMessages] = useState([]);
   const [peers, setPeers] = useState([]);
+  const [meetingPeers, setMeetingPeers] = useState([]);
   const [typingUser, setTypingUser] = useState("");
-  const [callState, setCallState] = useState("idle"); // "idle" | "calling" | "incoming" | "connecting" | "connected"
+  const [callState, setCallState] = useState("idle"); // "idle" | "waiting" | "connecting" | "connected"
   const [callMode, setCallMode] = useState("video"); // "video" | "audio"
-  const [incomingCall, setIncomingCall] = useState(null);
   const [muted, setMuted] = useState(false);
   const [cameraOff, setCameraOff] = useState(false);
   const [speakerMuted, setSpeakerMuted] = useState(false);
@@ -125,7 +125,6 @@ export function useTeleconsultRoom({
 
   callStateRef.current = callState;
   callModeRef.current = callMode;
-  autoAnswerRef.current = Boolean(autoAnswer);
   speakerMutedRef.current = speakerMuted;
   relayActiveRef.current = relayActive;
   cameraOffRef.current = cameraOff;
@@ -190,9 +189,10 @@ export function useTeleconsultRoom({
     relayPlaybackCursorRef.current = 0;
   }, []);
 
-  const cleanupPeerConnection = useCallback(() => {
-    callTokenRef.current += 1;
+  // Closes peer connection & remote media while preserving local self-view if participant stays in room.
+  const closePeerConnectionOnly = useCallback(() => {
     peerAcceptedRef.current = false;
+    connectedPeerSocketIdRef.current = "";
     clearNatFallbackTimer();
     stopAudioRelay();
     if (pcRef.current) {
@@ -207,30 +207,35 @@ export function useTeleconsultRoom({
       }
       pcRef.current = null;
     }
-    if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach((t) => t.stop());
-      localStreamRef.current = null;
-    }
     if (remoteStreamRef.current) {
       remoteStreamRef.current.getTracks().forEach((t) => t.stop());
       remoteStreamRef.current = null;
     }
     pendingIceRef.current = [];
-    pendingOfferRef.current = null;
     setHasRemoteVideo(false);
-    setHasLocalVideo(false);
     setRemoteCameraOff(false);
     setRelayActive(false);
     setRemoteRelayFrame("");
+    setCallSeconds(0);
+    bindVideoAndAudioStreams();
+  }, [bindVideoAndAudioStreams, clearNatFallbackTimer, stopAudioRelay]);
+
+  const cleanupPeerConnection = useCallback(() => {
+    callTokenRef.current += 1;
+    inMeetingRef.current = false;
+    closePeerConnectionOnly();
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((t) => t.stop());
+      localStreamRef.current = null;
+    }
+    setHasLocalVideo(false);
     setScreenSharing(false);
     setCallState("idle");
-    setIncomingCall(null);
-    setCallSeconds(0);
     setMuted(false);
     setCameraOff(false);
     setMediaNotice("");
     bindVideoAndAudioStreams();
-  }, [bindVideoAndAudioStreams, clearNatFallbackTimer, stopAudioRelay]);
+  }, [bindVideoAndAudioStreams, closePeerConnectionOnly]);
 
   const scheduleNatRelayWatchdog = useCallback(() => {
     clearNatFallbackTimer();
@@ -449,7 +454,7 @@ export function useTeleconsultRoom({
     return pc;
   }
 
-  const sendFreshOffer = useCallback(async (targetRoomId, targetMode) => {
+  const sendFreshOffer = useCallback(async (targetRoomId, targetMode, targetSocketId = "") => {
     if (!targetRoomId || !socketRef.current) return;
     const token = callTokenRef.current;
     if (!localStreamRef.current) {
@@ -460,13 +465,14 @@ export function useTeleconsultRoom({
       }
       localStreamRef.current = acquired;
     }
-    if (token !== callTokenRef.current) return;
+    if (token !== callTokenRef.current || !inMeetingRef.current) return;
     const pc = createPeerConnection(targetRoomId, targetMode, { attachLocalTracks: true });
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     if (token !== callTokenRef.current) return;
     socketRef.current.emit("webrtc-offer", {
       roomId: targetRoomId,
+      targetSocketId: targetSocketId || undefined,
       offer,
       callerName: userName,
       callMode: targetMode,
@@ -474,7 +480,7 @@ export function useTeleconsultRoom({
     bindVideoAndAudioStreams();
   }, [userName, bindVideoAndAudioStreams]);
 
-  const answerOffer = useCallback(async (targetRoomId, offer, mode) => {
+  const answerOffer = useCallback(async (targetRoomId, offer, mode, targetSocketId = "") => {
     if (!targetRoomId || !socketRef.current || !offer) return;
     const token = callTokenRef.current;
     if (!localStreamRef.current) {
@@ -485,7 +491,7 @@ export function useTeleconsultRoom({
       }
       localStreamRef.current = acquired;
     }
-    if (token !== callTokenRef.current) return;
+    if (token !== callTokenRef.current || !inMeetingRef.current) return;
 
     const pc = createPeerConnection(targetRoomId, mode || "video", { attachLocalTracks: false });
     await pc.setRemoteDescription(new RTCSessionDescription(offer));
@@ -519,25 +525,39 @@ export function useTeleconsultRoom({
     if (token !== callTokenRef.current) return;
 
     peerAcceptedRef.current = true;
-    socketRef.current.emit("webrtc-answer", { roomId: targetRoomId, answer });
-    setIncomingCall(null);
-    pendingOfferRef.current = null;
+    socketRef.current.emit("webrtc-answer", {
+      roomId: targetRoomId,
+      targetSocketId: targetSocketId || undefined,
+      answer,
+    });
     const alreadyConnected =
       pc.connectionState === "connected" ||
       pc.iceConnectionState === "connected" ||
       pc.iceConnectionState === "completed";
     if (alreadyConnected) {
+      clearNatFallbackTimer();
       setCallState("connected");
     } else {
       setCallState("connecting");
       scheduleNatRelayWatchdog();
     }
     bindVideoAndAudioStreams();
-  }, [bindVideoAndAudioStreams, scheduleNatRelayWatchdog]);
+  }, [bindVideoAndAudioStreams, clearNatFallbackTimer, scheduleNatRelayWatchdog]);
 
-  // Re-bind video/audio refs after DOM updates
+  // Re-bind video/audio refs after DOM updates and when returning to a background browser tab
   useEffect(() => {
     bindVideoAndAudioStreams();
+    const resumeStreams = () => {
+      if (document.visibilityState === "visible") {
+        bindVideoAndAudioStreams();
+      }
+    };
+    document.addEventListener("visibilitychange", resumeStreams);
+    window.addEventListener("focus", resumeStreams);
+    return () => {
+      document.removeEventListener("visibilitychange", resumeStreams);
+      window.removeEventListener("focus", resumeStreams);
+    };
   }, [callState, hasLocalVideo, hasRemoteVideo, speakerMuted, bindVideoAndAudioStreams]);
 
   // Call duration timer
@@ -657,6 +677,14 @@ export function useTeleconsultRoom({
         role,
         preferredMode: initialMode === "chat" ? "chat" : "video",
       });
+      if (inMeetingRef.current) {
+        socket.emit("meeting-join", {
+          roomId,
+          userName,
+          role,
+          callMode: callModeRef.current,
+        });
+      }
       if (pendingLockOverrideRef.current?.roomId === roomId) {
         socket.emit("lock-overridden", pendingLockOverrideRef.current);
       }
@@ -680,6 +708,36 @@ export function useTeleconsultRoom({
 
     socket.on("room-peers", (peerList) => {
       setPeers(Array.isArray(peerList) ? peerList : []);
+    });
+
+    socket.on("meeting-peers", (list) => {
+      const safeList = Array.isArray(list) ? list : [];
+      meetingPeersRef.current = safeList;
+      setMeetingPeers(safeList);
+
+      if (!inMeetingRef.current) return;
+
+      const remotePeer = safeList.find((p) => p.role !== role);
+      if (!remotePeer) {
+        closePeerConnectionOnly();
+        setCallState("waiting");
+        return;
+      }
+
+      if (
+        role === "doctor" &&
+        (connectedPeerSocketIdRef.current !== remotePeer.socketId || !pcRef.current)
+      ) {
+        connectedPeerSocketIdRef.current = remotePeer.socketId;
+        setCallState("connecting");
+        sendFreshOffer(roomId, callModeRef.current, remotePeer.socketId);
+      }
+    });
+
+    socket.on("meeting-peer-left", () => {
+      if (!inMeetingRef.current) return;
+      closePeerConnectionOnly();
+      setCallState("waiting");
     });
 
     socket.on("chat-message", (msg) => {
@@ -737,69 +795,16 @@ export function useTeleconsultRoom({
       }
     });
 
-    // If we are already calling and peer just joined/reconnected, re-emit current offer safely without tearing down PC
-    socket.on("renegotiate-request", () => {
-      if (
-        (callStateRef.current === "calling" || callStateRef.current === "connecting") &&
-        pcRef.current?.localDescription &&
-        pcRef.current.signalingState === "have-local-offer"
-      ) {
-        socket.emit("webrtc-offer", {
-          roomId,
-          offer: pcRef.current.localDescription,
-          callerName: userName,
-          callMode: callModeRef.current,
-        });
-        return;
+    socket.on("webrtc-offer", async ({ offer, callerRole, fromSocketId, callMode: incomingMode }) => {
+      if (!offer || !inMeetingRef.current) return;
+      const modeToUse = incomingMode || callModeRef.current || "video";
+      setCallMode(modeToUse);
+      connectedPeerSocketIdRef.current = fromSocketId || callerRole || "peer";
+      try {
+        await answerOffer(roomId, offer, modeToUse, fromSocketId || "");
+      } catch (err) {
+        setMediaNotice(err.message || "Could not connect to peer media.");
       }
-      if (callStateRef.current === "calling" || callStateRef.current === "connected") {
-        sendFreshOffer(roomId, callModeRef.current);
-      }
-    });
-
-    socket.on("webrtc-offer", async ({ offer, callerName, callerRole, callMode: incomingMode }) => {
-      if (!offer) return;
-      pendingOfferRef.current = offer;
-      setCallMode(incomingMode || "video");
-
-      // Glare resolution & auto-connect:
-      // 1) Connected -> renegotiation auto-answer
-      // 2) Both calling -> polite peer (patient) auto-answers doctor's offer; doctor re-emits existing offer
-      // 3) User already clicked "Join Consultation" (autoAnswer) -> answer immediately
-      if (
-        callStateRef.current === "connected" ||
-        ((callStateRef.current === "calling" || callStateRef.current === "connecting") &&
-          (role === "patient" || callerRole === "doctor")) ||
-        (callStateRef.current === "idle" && autoAnswerRef.current)
-      ) {
-        try {
-          await answerOffer(roomId, offer, incomingMode || "video");
-        } catch (err) {
-          setMediaNotice(err.message || "Could not answer incoming call.");
-        }
-        return;
-      }
-
-      if ((callStateRef.current === "calling" || callStateRef.current === "connecting") && role === "doctor") {
-        if (pcRef.current?.localDescription && pcRef.current.signalingState === "have-local-offer") {
-          socket.emit("webrtc-offer", {
-            roomId,
-            offer: pcRef.current.localDescription,
-            callerName: userName,
-            callMode: callModeRef.current,
-          });
-        } else {
-          await sendFreshOffer(roomId, callModeRef.current);
-        }
-        return;
-      }
-
-      setIncomingCall({
-        callerName: callerName || "Remote Participant",
-        callerRole: callerRole || "doctor",
-        callMode: incomingMode || "video",
-      });
-      setCallState("incoming");
     });
 
     socket.on("webrtc-answer", async ({ answer }) => {
@@ -827,7 +832,7 @@ export function useTeleconsultRoom({
           bindVideoAndAudioStreams();
         }
       } catch (err) {
-        setMediaNotice(err.message || "Could not finalize call handshake.");
+        setMediaNotice(err.message || "Could not finalize media connection.");
       }
     });
 
@@ -842,15 +847,6 @@ export function useTeleconsultRoom({
       } catch {
         // Ignore stale ICE candidates
       }
-    });
-
-    socket.on("call-rejected", () => {
-      cleanupPeerConnection();
-      setMediaNotice("Call declined by participant.");
-    });
-
-    socket.on("call-ended", () => {
-      cleanupPeerConnection();
     });
 
     socket.on("session-ended", (payload) => {
@@ -872,50 +868,62 @@ export function useTeleconsultRoom({
       .catch(() => {});
 
     return () => {
+      socket.emit("meeting-leave", { roomId });
       socket.emit("leave-room", { roomId });
       socket.disconnect();
       socketRef.current = null;
       setSocketConnected(false);
       cleanupPeerConnection();
     };
-  }, [roomId, userName, role, cleanupPeerConnection, sendFreshOffer, answerOffer, bindVideoAndAudioStreams, clearNatFallbackTimer, scheduleNatRelayWatchdog]);
+  }, [roomId, userName, role, cleanupPeerConnection, closePeerConnectionOnly, sendFreshOffer, answerOffer, bindVideoAndAudioStreams, clearNatFallbackTimer, scheduleNatRelayWatchdog]);
 
-  // Starts an outgoing WebRTC video or audio call offer (or answers if an incoming call awaits).
-  async function startCall(requestedMode = "video") {
-    if (!roomId || !socketRef.current) return;
-    // Unlock audio element playback immediately on user gesture
+  // Enters the shared Google-Meet style room, starts local cam/mic, and auto-connects when both parties are inside.
+  async function joinMeeting(requestedMode = "video") {
+    if (!roomId) return;
     remoteAudioRef.current?.play?.().catch(() => {});
 
-    // If an incoming offer is already waiting, answer it directly instead of resetting!
-    if (callStateRef.current === "incoming" && pendingOfferRef.current) {
-      await acceptIncomingCall();
+    if (inMeetingRef.current && callModeRef.current === requestedMode && localStreamRef.current) {
       return;
     }
 
-    cleanupPeerConnection();
+    const token = callTokenRef.current;
+    inMeetingRef.current = true;
     setCallMode(requestedMode);
-    setCallState("calling");
-    await sendFreshOffer(roomId, requestedMode);
+    setCallState("waiting");
+
+    if (!localStreamRef.current) {
+      const acquired = await acquireMedia(requestedMode);
+      if (token !== callTokenRef.current || !inMeetingRef.current) {
+        acquired?.getTracks?.().forEach((t) => t.stop());
+        return;
+      }
+      localStreamRef.current = acquired;
+      bindVideoAndAudioStreams();
+    }
+
+    socketRef.current?.emit("meeting-join", {
+      roomId,
+      userName,
+      role,
+      callMode: requestedMode,
+    });
+
+    const remotePeer = meetingPeersRef.current.find((p) => p.role !== role);
+    if (remotePeer && role === "doctor" && connectedPeerSocketIdRef.current !== remotePeer.socketId) {
+      connectedPeerSocketIdRef.current = remotePeer.socketId;
+      setCallState("connecting");
+      await sendFreshOffer(roomId, requestedMode, remotePeer.socketId);
+    }
   }
 
-  // Answers an incoming WebRTC offer and connects remote video/audio streams.
-  async function acceptIncomingCall() {
-    if (!roomId || !socketRef.current || !pendingOfferRef.current) return;
-    remoteAudioRef.current?.play?.().catch(() => {});
-    await answerOffer(roomId, pendingOfferRef.current, incomingCall?.callMode || "video");
-  }
-
-  // Declines an incoming call over Socket.IO and cleans up local media tracks.
-  function rejectIncomingCall() {
-    socketRef.current?.emit("call-reject", { roomId });
+  // Exits the active Google-Meet media stage while keeping the room available for rejoining.
+  function leaveMeeting() {
+    socketRef.current?.emit("meeting-leave", { roomId });
     cleanupPeerConnection();
   }
 
-  // Notifies the peer via Socket.IO that the call hung up and closes WebRTC streams.
-  function endCall() {
-    socketRef.current?.emit("call-end", { roomId });
-    cleanupPeerConnection();
-  }
+  const startCall = joinMeeting;
+  const endCall = leaveMeeting;
 
   // Broadcasts doctor's early-unlock override immediately over Socket.IO so the patient unlocks live.
   function notifyLockOverridden(payload = {}) {
@@ -1131,9 +1139,16 @@ export function useTeleconsultRoom({
       bindVideoAndAudioStreams();
 
       if (callStateRef.current === "idle" && roomId && socketRef.current) {
+        inMeetingRef.current = true;
         setCallMode("video");
-        setCallState("calling");
-        await sendFreshOffer(roomId, "video");
+        setCallState("waiting");
+        socketRef.current.emit("meeting-join", { roomId, userName, role, callMode: "video" });
+        const remotePeer = meetingPeersRef.current.find((p) => p.role !== role);
+        if (remotePeer && role === "doctor") {
+          connectedPeerSocketIdRef.current = remotePeer.socketId;
+          setCallState("connecting");
+          await sendFreshOffer(roomId, "video", remotePeer.socketId);
+        }
       } else if (pcRef.current) {
         await replaceVideoTrack(screenTrack);
       }
@@ -1217,6 +1232,7 @@ export function useTeleconsultRoom({
   }
 
   const peerOnline = peers.some((p) => p.role !== role);
+  const peerInMeeting = meetingPeers.some((p) => p.role !== role);
 
   return {
     socketConnected,
@@ -1224,11 +1240,13 @@ export function useTeleconsultRoom({
     changeSessionMode,
     messages,
     peers,
+    meetingPeers,
     peerOnline,
+    peerInMeeting,
+    inMeeting: callState !== "idle",
     typingUser,
     callState,
     callMode,
-    incomingCall,
     muted,
     cameraOff,
     speakerMuted,
@@ -1244,9 +1262,9 @@ export function useTeleconsultRoom({
     remoteVideoRef,
     remoteAudioRef,
     bindStreams: bindVideoAndAudioStreams,
+    joinMeeting,
+    leaveMeeting,
     startCall,
-    acceptIncomingCall,
-    rejectIncomingCall,
     endCall,
     resetCallState: cleanupPeerConnection,
     notifyLockOverridden,

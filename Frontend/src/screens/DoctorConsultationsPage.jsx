@@ -94,6 +94,35 @@ export function DoctorConsultationsPage() {
   const [clinicDetailRow, setClinicDetailRow] = useState(null);
   const [ehrBusy, setEhrBusy] = useState(false);
   const [loadingDashboard, setLoadingDashboard] = useState(true);
+  const [dismissedCancelledIds, setDismissedCancelledIds] = useState([]);
+
+  const cancelledStorageKey = `vb_dismissed_cancelled_${currentDoctorName
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "")}`;
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(cancelledStorageKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      setDismissedCancelledIds(Array.isArray(parsed) ? parsed : []);
+    } catch {
+      setDismissedCancelledIds([]);
+    }
+  }, [cancelledStorageKey]);
+
+  // Dismisses one or more patient cancellation alert rows and persists across reloads.
+  function dismissCancelledNotice(ids = []) {
+    if (!Array.isArray(ids) || ids.length === 0) return;
+    setDismissedCancelledIds((prev) => {
+      const merged = Array.from(new Set([...prev, ...ids]));
+      try {
+        localStorage.setItem(cancelledStorageKey, JSON.stringify(merged));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return merged;
+    });
+  }
 
   // Loads doctor consultations and authorized patient EHR records in parallel.
   async function loadDashboardData(focusPatientCode = "") {
@@ -224,6 +253,9 @@ export function DoctorConsultationsPage() {
   const completedRows = consultationRows.filter((r) => r.status === "Completed");
   const patientCancelledRows = consultationRows.filter(
     (r) => r.status === "Cancelled" && (r.cancelledBy === "patient" || !r.cancelledBy)
+  );
+  const visibleCancelledRows = patientCancelledRows.filter(
+    (c) => !dismissedCancelledIds.includes(c.id)
   );
   const patientRescheduledRows = consultationRows.filter(
     (r) => (r.rescheduledReason || r.rescheduledNotice) && r.status !== "Cancelled"
@@ -536,7 +568,7 @@ export function DoctorConsultationsPage() {
       />
 
       {/* Patient Cancellations & Automatic Refunds Alert */}
-      {patientCancelledRows.length > 0 && (
+      {visibleCancelledRows.length > 0 && (
         <div
           className="vb-card"
           style={{
@@ -547,15 +579,58 @@ export function DoctorConsultationsPage() {
           }}
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "0.55rem", gap: "0.5rem" }}>
-            <strong style={{ color: "#9a3412", fontSize: "0.95rem", display: "inline-flex", alignItems: "center", gap: 6 }}>
-              <XCircle size={17} color="#dc2626" /> Appointments Cancelled by Patient
-            </strong>
-            <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#9a3412", background: "#ffedd5", padding: "0.18rem 0.6rem", borderRadius: 9999 }}>
-              {patientCancelledRows.length} Cancelled
-            </span>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <button
+                type="button"
+                title="Dismiss cancellation notices"
+                aria-label="Dismiss cancellation notices"
+                onClick={() => dismissCancelledNotice(visibleCancelledRows.map((c) => c.id))}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  padding: 2,
+                  borderRadius: 9999,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  cursor: "pointer",
+                  color: "#dc2626",
+                }}
+              >
+                <XCircle size={18} color="#dc2626" />
+              </button>
+              <strong style={{ color: "#9a3412", fontSize: "0.95rem" }}>
+                Appointments Cancelled by Patient
+              </strong>
+            </div>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}>
+              <span style={{ fontSize: "0.75rem", fontWeight: 700, color: "#9a3412", background: "#ffedd5", padding: "0.18rem 0.6rem", borderRadius: 9999 }}>
+                {visibleCancelledRows.length} Cancelled
+              </span>
+              <button
+                type="button"
+                title="Close cancellation alert"
+                aria-label="Close cancellation alert"
+                onClick={() => dismissCancelledNotice(visibleCancelledRows.map((c) => c.id))}
+                style={{
+                  width: 24,
+                  height: 24,
+                  border: "1px solid #fed7aa",
+                  background: "#ffffff",
+                  color: "#9a3412",
+                  borderRadius: 9999,
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  cursor: "pointer",
+                }}
+              >
+                <X size={13} />
+              </button>
+            </div>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: "0.45rem" }}>
-            {patientCancelledRows.slice(0, 3).map((c) => (
+            {visibleCancelledRows.slice(0, 3).map((c) => (
               <div
                 key={c.id}
                 style={{
@@ -565,18 +640,45 @@ export function DoctorConsultationsPage() {
                   padding: "0.55rem 0.8rem",
                   fontSize: "0.82rem",
                   color: "#7c2d12",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "0.65rem",
                 }}
               >
-                <strong>{c.patientName} ({c.patientCode})</strong> cancelled their{" "}
-                <strong>{c.typeLabel}</strong> ({c.dateTimeLabel}).{" "}
-                <span style={{ color: "#b91c1c", fontWeight: 600 }}>
-                  Full refund of ₹{c.refundAmount || c.paymentAmount || 500} issued to patient.
-                </span>
-                {c.cancellationMessage && c.cancellationMessage.includes("automatically assigned") && (
-                  <span style={{ color: "#075b67", fontWeight: 600 }}>
-                    {" "}Slot automatically reassigned to next patient in queue.
+                <div>
+                  <strong>{c.patientName} ({c.patientCode})</strong> cancelled their{" "}
+                  <strong>{c.typeLabel}</strong> ({c.dateTimeLabel}).{" "}
+                  <span style={{ color: "#b91c1c", fontWeight: 600 }}>
+                    Full refund of ₹{c.refundAmount || c.paymentAmount || 500} issued to patient.
                   </span>
-                )}
+                  {c.cancellationMessage && c.cancellationMessage.includes("automatically assigned") && (
+                    <span style={{ color: "#075b67", fontWeight: 600 }}>
+                      {" "}Slot automatically reassigned to next patient in queue.
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  title="Dismiss this notice"
+                  aria-label={`Dismiss cancellation notice for ${c.patientName}`}
+                  onClick={() => dismissCancelledNotice([c.id])}
+                  style={{
+                    width: 24,
+                    height: 24,
+                    border: "none",
+                    background: "#fff7ed",
+                    color: "#9a3412",
+                    borderRadius: 9999,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    cursor: "pointer",
+                    flexShrink: 0,
+                  }}
+                >
+                  <X size={13} />
+                </button>
               </div>
             ))}
           </div>

@@ -82,7 +82,6 @@ export function TelemedicinePage() {
   const [patientRecord, setPatientRecord] = useState(null);
   const [patientPrescriptions, setPatientPrescriptions] = useState([]);
   const [hasJoined, setHasJoined] = useState(false);
-  const [userClickedJoin, setUserClickedJoin] = useState(false);
   const [chosenMode, setChosenMode] = useState("video"); // locked from booked appointment
   const [activeTab, setActiveTab] = useState("chat"); // "chat" | "notes" | "prescription"
   const [chatText, setChatText] = useState("");
@@ -184,7 +183,6 @@ export function TelemedicinePage() {
     userName: user?.name || "Siddhant Angane",
     role: "patient",
     initialMode: chosenMode === "chat" ? "chat" : "video",
-    autoAnswer: userClickedJoin && selectedDoctorAppt?.status !== "Completed",
   });
 
   const socketMatchedOverride = Boolean(
@@ -210,7 +208,6 @@ export function TelemedicinePage() {
   // Sync preferred mode when switching doctors / appointments
   useEffect(() => {
     setHasJoined(false);
-    setUserClickedJoin(false);
     setSessionSeconds(0);
     if (normalizedBookedMode === "chat") {
       setChosenMode("chat");
@@ -268,16 +265,13 @@ export function TelemedicinePage() {
 
   // Immediately unlock patient UI in real time when doctor overrides the waiting lock over Socket.IO
   useEffect(() => {
-    if (!room.lockOverriddenInfo) return;
+    if (!room.lockOverriddenInfo || sessionClosed) return;
     if (apptOverrideKey) {
       setLocalLockOverrides((prev) => ({ ...prev, [apptOverrideKey]: true }));
     }
     setActionFeedback(
       `${room.lockOverriddenInfo.overriddenBy || activeDoctorName} unlocked the consultation early — you can join now.`
     );
-    if (room.callState === "idle") {
-      room.requestOffer?.();
-    }
     api
       .getAppointments({ patientCode })
       .then((res) => {
@@ -289,32 +283,7 @@ export function TelemedicinePage() {
         setAppointments(mine);
       })
       .catch(() => {});
-  }, [room.lockOverriddenInfo, apptOverrideKey, patientCode, user?.name, activeDoctorName]);
-
-  // Auto-enter stage & unlock immediately if doctor initiates a live WebRTC call
-  useEffect(() => {
-    if (room.callState === "incoming" && !sessionClosed) {
-      const doctorInitiated = room.incomingCall?.callerRole === "doctor";
-      if (!availability.isLocked || doctorInitiated) {
-        if (availability.isLocked && apptOverrideKey) {
-          setLocalLockOverrides((prev) => ({ ...prev, [apptOverrideKey]: true }));
-        }
-        setHasJoined(true);
-        if (room.incomingCall?.callMode === "audio") {
-          setChosenMode("audio");
-        } else {
-          setChosenMode("video");
-        }
-      }
-    }
-  }, [
-    room.callState,
-    room.incomingCall?.callMode,
-    room.incomingCall?.callerRole,
-    availability.isLocked,
-    sessionClosed,
-    apptOverrideKey,
-  ]);
+  }, [room.lockOverriddenInfo, sessionClosed, apptOverrideKey, patientCode, user?.name, activeDoctorName]);
 
   useEffect(() => {
     if (!room.sessionEndedInfo) return;
@@ -332,9 +301,8 @@ export function TelemedicinePage() {
     }
   }, [sessionClosed, room.callState]);
 
-  // Marks the user as joined and opens Chat or starts the WebRTC Video/Audio call.
+  // Marks the user as joined and enters the shared Google-Meet style consultation room.
   async function handleJoinConsultation() {
-    setUserClickedJoin(true);
     setHasJoined(true);
     if (chosenMode === "chat") {
       room.changeSessionMode("chat");
@@ -344,7 +312,7 @@ export function TelemedicinePage() {
     setActiveTab("prescription");
     room.changeSessionMode("video");
     if (!sessionClosed) {
-      await room.startCall(chosenMode === "audio" ? "audio" : "video");
+      await room.joinMeeting(chosenMode === "audio" ? "audio" : "video");
     }
   }
 
@@ -678,6 +646,7 @@ export function TelemedicinePage() {
           doctorName={activeDoctorName}
           doctorSpecialty={doctorSpecialty}
           doctorAvatarId={doctorVisual.id}
+          peerInMeeting={room.peerInMeeting}
           onReschedule={() => openRescheduleModal(selectedDoctorAppt)}
           onCancel={() => handleCancelUpcoming(selectedDoctorAppt)}
           cancelBusy={cancelBusy}
@@ -714,6 +683,7 @@ export function TelemedicinePage() {
           doctorName={activeDoctorName}
           doctorSpecialty={doctorSpecialty}
           doctorAvatarId={doctorVisual.id}
+          peerInMeeting={room.peerInMeeting}
           onReschedule={() => openRescheduleModal(selectedDoctorAppt)}
           onCancel={() => handleCancelUpcoming(selectedDoctorAppt)}
           cancelBusy={cancelBusy}
@@ -890,7 +860,7 @@ export function TelemedicinePage() {
                     remoteFallbackImg={doctorVisual.src}
                     localFallbackImg={user?.profilePhoto?.url || "/images/patient-siddhant.jpg"}
                     minHeight={280}
-                    canStartCall={!sessionClosed && selectedDoctorAppt?.status !== "Pending"}
+                    canStartCall={Boolean(selectedDoctorAppt && selectedDoctorAppt.status === "Confirmed" && !sessionClosed)}
                     preferredCallMode={chosenMode}
                     showChatButton={chosenMode === "chat"}
                     onOpenChat={() => setActiveTab("chat")}

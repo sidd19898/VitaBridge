@@ -23,6 +23,7 @@ import {
   Video,
 } from "lucide-react";
 import { PortalLayout } from "../components/PortalLayout";
+import { AppointmentRequestsCard } from "../components/AppointmentRequestsCard";
 import { DoctorAvatar } from "../components/DoctorAvatar";
 import { LiveVideoCallStage } from "../components/LiveVideoCallStage";
 import { PrescriptionPdfModal } from "../components/PrescriptionPdfModal";
@@ -73,10 +74,10 @@ export function DoctorTelemedicinePage() {
   const [doctorCatalog, setDoctorCatalog] = useState([]);
   const [selectedPatient, setSelectedPatient] = useState(location.state?.patient || null);
   const [activeAppt, setActiveAppt] = useState(null);
+  const [loadingAppt, setLoadingAppt] = useState(true);
   const [patientPrescriptions, setPatientPrescriptions] = useState([]);
 
   const [hasJoined, setHasJoined] = useState(false);
-  const [userClickedJoin, setUserClickedJoin] = useState(false);
   const [chosenMode, setChosenMode] = useState(() => {
     const pref = normalizePreferredTeleMode("", location.state?.preferredMode);
     return pref === "physical" ? "video" : pref;
@@ -98,27 +99,45 @@ export function DoctorTelemedicinePage() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [lockOverrides, setLockOverrides] = useState({});
   const [overrideBusy, setOverrideBusy] = useState(false);
+  const [apptRefreshKey, setApptRefreshKey] = useState(0);
+
+  async function refreshDoctorRecordsAndSelection(preferredCode = "") {
+    setLoadingPatients(true);
+    try {
+      const [recRes, apptRes] = await Promise.all([
+        api.getRecords("", currentDoctorName),
+        api.getAppointments({ doctorName: currentDoctorName }).catch(() => ({ data: [] })),
+      ]);
+      const list = recRes.data || [];
+      const appts = apptRes.data || [];
+      setPatients(list);
+      if (list.length) {
+        const activePriorityAppt =
+          appts.find((a) => a.status === "Confirmed") ||
+          appts.find((a) => a.status === "Pending") ||
+          null;
+        const targetCode =
+          preferredCode ||
+          location.state?.patient?.patientCode ||
+          activePriorityAppt?.patientCode ||
+          "P00128";
+        const initial =
+          list.find((p) => p.patientCode === targetCode) ||
+          list.find((p) => p.patientCode === "P00128") ||
+          list[0];
+        setSelectedPatient(initial);
+      } else {
+        setSelectedPatient(null);
+      }
+    } catch {
+      // Keep existing list on transient error
+    } finally {
+      setLoadingPatients(false);
+    }
+  }
 
   useEffect(() => {
-    setLoadingPatients(true);
-    api
-      .getRecords("", currentDoctorName)
-      .then((res) => {
-        const list = res.data || [];
-        setPatients(list);
-        if (list.length) {
-          const initial =
-            (location.state?.patient?.patientCode &&
-              list.find((p) => p.patientCode === location.state.patient.patientCode)) ||
-            list.find((p) => p.patientCode === "P00128") ||
-            list[0];
-          setSelectedPatient(initial);
-        } else {
-          setSelectedPatient(null);
-        }
-      })
-      .catch(() => {})
-      .finally(() => setLoadingPatients(false));
+    refreshDoctorRecordsAndSelection();
 
     api
       .getDoctorProfile(user?.email || "meera@vitabridge.in")
@@ -134,8 +153,8 @@ export function DoctorTelemedicinePage() {
   useEffect(() => {
     if (!selectedPatient?.patientCode) return;
     setHasJoined(false);
-    setUserClickedJoin(false);
     setSessionSeconds(0);
+    setLoadingAppt(true);
     const draft = getConsultationDraft(selectedPatient.patientCode);
     setNotes(
       draft.clinicalNotes ||
@@ -167,6 +186,9 @@ export function DoctorTelemedicinePage() {
       })
       .catch(() => {
         setActiveAppt(null);
+      })
+      .finally(() => {
+        setLoadingAppt(false);
       });
 
     api
@@ -178,6 +200,7 @@ export function DoctorTelemedicinePage() {
     currentDoctorName,
     location.state?.appointmentId,
     location.state?.preferredMode,
+    apptRefreshKey,
   ]);
 
   const activePatientCode = selectedPatient?.patientCode || "";
@@ -192,7 +215,6 @@ export function DoctorTelemedicinePage() {
     userName: currentDoctorName,
     role: "doctor",
     initialMode: chosenMode === "chat" ? "chat" : "video",
-    autoAnswer: userClickedJoin && activeAppt?.status !== "Completed",
   });
 
   const overrideKey = activeAppt?._id || activePatientCode;
@@ -212,14 +234,6 @@ export function DoctorTelemedicinePage() {
     const t = setInterval(() => setSessionSeconds((s) => s + 1), 1000);
     return () => clearInterval(t);
   }, [hasJoined, isSessionEnded]);
-
-  // Auto-enter stage on incoming call when window is open
-  useEffect(() => {
-    if (room.callState === "incoming" && !availability.isLocked) {
-      setHasJoined(true);
-      setChosenMode(room.incomingCall?.callMode === "audio" ? "audio" : "video");
-    }
-  }, [room.callState, room.incomingCall?.callMode, availability.isLocked]);
 
   useEffect(() => {
     if (!room.sessionEndedInfo || !selectedPatient?.patientCode) return;
@@ -245,16 +259,24 @@ export function DoctorTelemedicinePage() {
     }
   }, [isSessionEnded, room.callState]);
 
-  // Broadcast override immediately via Socket.IO whenever this appointment is already unlocked early
+  // Broadcast override immediately via Socket.IO whenever this active appointment is already unlocked early
   useEffect(() => {
-    if (!room.socketConnected || !activeAppt?._id) return;
-    if (activeAppt.lockOverridden || isLocallyOverridden) {
+    if (!room.socketConnected || !activeAppt?._id || isSessionEnded) return;
+    if (activeAppt.status !== "Completed" && (activeAppt.lockOverridden || isLocallyOverridden)) {
       room.notifyLockOverridden?.({
         appointmentId: activeAppt._id,
         doctorName: currentDoctorName,
       });
     }
-  }, [room.socketConnected, activeAppt?._id, activeAppt?.lockOverridden, isLocallyOverridden, currentDoctorName]);
+  }, [
+    room.socketConnected,
+    activeAppt?._id,
+    activeAppt?.status,
+    activeAppt?.lockOverridden,
+    isLocallyOverridden,
+    isSessionEnded,
+    currentDoctorName,
+  ]);
 
   // Allows the doctor to override the scheduled waiting lock and start the consultation anytime.
   async function handleOverrideWaitingLock() {
@@ -289,7 +311,6 @@ export function DoctorTelemedicinePage() {
         doctorName: currentDoctorName,
       });
     }
-    setUserClickedJoin(true);
     setHasJoined(true);
     if (chosenMode === "chat") {
       room.changeSessionMode?.("chat");
@@ -299,7 +320,7 @@ export function DoctorTelemedicinePage() {
     setRightTab("prescription");
     room.changeSessionMode?.("video");
     if (!isSessionEnded) {
-      await room.startCall(chosenMode === "audio" ? "audio" : "video");
+      await room.joinMeeting(chosenMode === "audio" ? "audio" : "video");
     }
   }
 
@@ -531,7 +552,32 @@ export function DoctorTelemedicinePage() {
 
   return (
     <PortalLayout mode="doctor" consultationLocked={isConsultationLocked}>
-      {loadingPatients && !selectedPatient ? (
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          flexDirection: "column",
+          gap: "0.75rem",
+          overflowY: isConsultationLocked ? "hidden" : "auto",
+          overflowX: "hidden",
+        }}
+      >
+        {!isConsultationLocked && (
+          <AppointmentRequestsCard
+            doctorName={currentDoctorName}
+            compactWhenEmpty
+            compact
+            onDecision={async (appt, decision) => {
+              await refreshDoctorRecordsAndSelection(
+                decision === "Confirmed" ? appt?.patientCode || "" : ""
+              );
+              setApptRefreshKey((k) => k + 1);
+            }}
+          />
+        )}
+
+      {(loadingPatients && !selectedPatient) || (selectedPatient && loadingAppt) ? (
         <TeleconsultStageSkeleton />
       ) : !selectedPatient ? (
         <div
@@ -602,6 +648,7 @@ export function DoctorTelemedicinePage() {
           onJoinConsultation={handleJoinConsultation}
           patientName={selectedPatient.name}
           patientCode={selectedPatient.patientCode}
+          peerInMeeting={room.peerInMeeting}
           headerExtra={patientSelectorControl}
         />
       ) : (
@@ -792,7 +839,7 @@ export function DoctorTelemedicinePage() {
                     remoteFallbackImg="/images/patient-siddhant.jpg"
                     localFallbackImg={doctorVisual.src}
                     minHeight={280}
-                    canStartCall={!isSessionEnded}
+                    canStartCall={Boolean(activeAppt && activeAppt.status === "Confirmed" && !isSessionEnded)}
                     preferredCallMode={chosenMode}
                     showChatButton={chosenMode === "chat"}
                     onOpenChat={() => setRightTab("chat")}
@@ -941,6 +988,7 @@ export function DoctorTelemedicinePage() {
       )}
 
       <PrescriptionPdfModal prescription={pdfRx} onClose={() => setPdfRx(null)} />
+      </div>
     </PortalLayout>
   );
 }
